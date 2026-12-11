@@ -148,6 +148,8 @@ def _prepare_read_file(args: ReadFileArgs, requester: str, run_cmd: CommandRunne
     if text.replace("\\", "/").startswith("//"):
         # UNC and \\?\ paths: resolving one could open a network connection.
         raise ActionError("network and device paths are not allowed")
+    if os.name != "nt" and "\\" in text:
+        raise ActionError("backslash in path is not allowed")
     raw = Path(text)
     if not raw.is_absolute():
         raise ActionError("path must be absolute")
@@ -179,10 +181,12 @@ def _prepare_diag(args: DiagArgs, requester: str, run_cmd: CommandRunner) -> Pre
 class _Handler:
     model: type[BaseModel]
     prepare: Callable[..., Prepared]
+    # Enforce read_roots here too, so an actions.yaml without needs_path cannot widen reads.
+    needs_read_roots: bool = False
 
 
 HANDLERS: dict[str, _Handler] = {
-    "read_file": _Handler(ReadFileArgs, _prepare_read_file),
+    "read_file": _Handler(ReadFileArgs, _prepare_read_file, needs_read_roots=True),
     "run_readonly_diag": _Handler(DiagArgs, _prepare_diag),
 }
 
@@ -204,7 +208,12 @@ class ActionGate:
         self.policy = policy
         self.audit = audit
         self._approve = approve
-        self._protected = [Path(p).resolve(strict=False) for p in protected_paths]
+        # Keep each protected path both as given (absolute) and resolved, so a protected
+        # file that is itself a link also protects the file it points to.
+        self._protected: list[Path] = []
+        for p in protected_paths:
+            given = Path(os.path.abspath(p))
+            self._protected += [given, given.resolve(strict=False)]
         self._run_cmd = run_cmd
         self._max_age_s = max_age_s
         self._now = now
@@ -266,6 +275,12 @@ class ActionGate:
         decision = self._check(sender_role, prepared)
         if not decision.allowed:
             return self._deny(request, recipient, decision.reason)
+        if handler.needs_read_roots:
+            if not prepared.paths:
+                return self._deny(request, recipient, "action needs a path")
+            for p in prepared.paths:
+                if not self.policy.path_readable(p):
+                    return self._deny(request, recipient, f"path '{p}' is outside read_roots")
         for p in prepared.paths:
             if any(_inside(Path(p).resolve(strict=False), q) for q in self._protected):
                 return self._deny(request, recipient, "path is protected on this node")

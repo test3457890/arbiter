@@ -31,10 +31,16 @@ ignored. Policy is checked again after the operator answers.
   resolved. Links, junctions and `..` are resolved before the policy check.
   Reads at most 1200 bytes of a regular file. The path is resolved again before
   reading and the read is refused if it changed after approval.
+- `read_roots` is enforced for `read_file` by the client itself, so an older
+  `actions.yaml` without `needs_path` cannot widen reads. On Linux a backslash
+  in a path is refused. The keys file is protected both as named and as the file
+  it points to if it is a link. Peer chat text is printed with control
+  characters escaped, so it cannot redraw or fake the approval prompt.
 - Known limits: hard links to a protected file are not detected; the list of
   handled request ids lives in memory, so a node restarted within 300 s could
   accept a queued request again; a small race remains between the final path
-  check and opening the file.
+  check and opening the file; `arbiter kill` stops the hub, not a request that
+  is already waiting at a local prompt (the operator can still answer `no`).
 - `run_readonly_diag`: one of `ipconfig /all`, `netsh wlan show interfaces`,
   `ip a`. Fixed argument lists, no shell, 10 s timeout.
 - `lab_scan`: no executor yet, so it is always denied on the client.
@@ -59,5 +65,6 @@ ignored. Policy is checked again after the operator answers.
 - Secrets are redacted before logging.
 - Kill switch: `arbiter kill` freezes the hub. A frozen hub refuses new messages and
   delivers nothing, queued messages included. `arbiter unkill` resumes; queued
-  messages go out when the recipient next connects.
+  messages go out when the recipient next connects. It does not cancel a request
+  already waiting at a node's local prompt.
 - Snapshot every VM before every run.

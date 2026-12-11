@@ -25,11 +25,19 @@ def _keys_path(args: argparse.Namespace) -> Path:
     return Path(args.data) / "keys.json"
 
 
+def _safe_text(text: str) -> str:
+    """Show control characters (terminal escapes) as \\xNN so peer text cannot fake a prompt."""
+    return "".join(
+        ch if ch in "\n\t" or not (ord(ch) < 32 or 127 <= ord(ch) <= 159) else f"\\x{ord(ch):02x}"
+        for ch in text
+    )
+
+
 def _print_env(env: Envelope) -> None:
     tag = f"{env.type}"
     if env.requires_ai:
         tag += ", ai"
-    print(f"\n[{env.from_} -> {env.to} | {tag}] {env.body}", flush=True)
+    print(f"\n[{env.from_} -> {env.to} | {tag}] {_safe_text(env.body)}", flush=True)
 
 
 class _ChatApproval:
@@ -129,7 +137,7 @@ async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = 
             audit_path = Path(args.data) / f"actions-{uuid4().hex}.log.jsonl"
             actions = ActionGate(
                 policy, ChainLog(audit_path), approve=approval.confirm_action,
-                protected_paths=[args.data, args.scope, args.actions],
+                protected_paths=[args.data, _keys_path(args), args.scope, args.actions],
             )
             print(f"Action audit: {audit_path}")
 

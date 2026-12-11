@@ -327,6 +327,67 @@ def test_chat_prompts_never_share_an_answer():
     run(go())
 
 
+def test_old_actions_config_without_needs_path_still_limits_reads(shared, audit_path, tmp_path):
+    """An actions.yaml written before T12 has no needs_path. The gate must still use read_roots."""
+    old = json.loads(json.dumps(ACTIONS))
+    old["actions"]["read_file"].pop("needs_path")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("private", encoding="utf-8")
+    now = datetime.now(UTC)
+    for roots in ([str(shared)], []):
+        policy = PolicyEngine({
+            "authorized_by": "test operator",
+            "window": {"start": now - timedelta(hours=1), "end": now + timedelta(hours=1)},
+            "read_roots": roots, "roles": {"defender": ["read_file"]},
+        }, old)
+        approver = Approver(True)
+        g = ActionGate(policy, ChainLog(audit_path), approve=approver)
+        body = run(g.respond(request("read_file", {"path": str(outside)}), "node-c", "defender"))
+        assert "outside read_roots" in body
+        assert approver.calls == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="backslash is a separator on Windows")
+def test_backslash_path_refused_on_posix(shared, audit_path):
+    g = gate(shared, audit_path, Approver(True))
+    body = respond(g, request("read_file", {"path": str(shared) + "/x\\..\\notes.txt"}))
+    assert body == "denied: backslash in path is not allowed"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="backslash is a separator on Windows")
+def test_engine_backslash_is_not_a_separator_on_posix():
+    now = datetime.now(UTC)
+    eng = PolicyEngine({
+        "authorized_by": "x", "window": {"start": now - timedelta(hours=1), "end": now + timedelta(hours=1)},
+        "read_roots": ["/lab/shared"], "roles": {"defender": ["read_file"]},
+    }, ACTIONS)
+    assert not eng.path_readable("/lab/other\\..\\shared/notes.txt")
+    assert eng.path_readable("/lab/shared/notes.txt")
+
+
+def test_symlinked_keys_file_target_is_protected(shared, audit_path):
+    data = shared / "data"
+    data.mkdir()
+    real = shared / "keys-real.json"
+    real.write_text('{"nodes": {}}', encoding="utf-8")
+    _symlink_or_skip(data / "keys.json", real)
+    approver = Approver(True)
+    g = gate(shared, audit_path, approver, protected_paths=[data, data / "keys.json"])
+    body = respond(g, request("read_file", {"path": str(real)}))
+    assert body == "denied: path is protected on this node"
+    assert approver.calls == []
+
+
+def test_peer_text_cannot_carry_terminal_escapes(capsys):
+    from arbiter.cli import _print_env, _safe_text
+
+    assert _safe_text("ok\n\tline") == "ok\n\tline"
+    assert _safe_text("\x1b[2J\x9b1A\x07Approve?") == "\\x1b[2J\\x9b1A\\x07Approve?"
+    _print_env(new_envelope(from_="node-b", to="node-c", body="\x1b[2Jfake prompt"))
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\\x1b[2Jfake prompt" in out
+
+
 def test_protected_path_denied_even_inside_read_roots(shared, audit_path):
     data = shared / "data"
     data.mkdir()
@@ -559,8 +620,9 @@ def test_action_request_end_to_end(tmp_path, shared, audit_path):
     run(go())
 
 
-def test_spoofed_role_in_body_is_ignored(tmp_path, shared, audit_path):
-    """Only the hub-signed sender_role counts. Text in the body cannot grant a role."""
+def test_role_field_in_body_is_refused(tmp_path, shared, audit_path):
+    """A body cannot carry a role: the strict schema refuses it, and only the hub-signed
+    sender_role is ever used (see test_action_request_end_to_end for the role check)."""
     async def go():
         lab = Lab(tmp_path)
         g = ActionGate(make_policy(shared), ChainLog(audit_path), approve=Approver(True))
@@ -574,8 +636,7 @@ def test_spoofed_role_in_body_is_ignored(tmp_path, shared, audit_path):
                     type="task", intent="action:read_file",
                 )
                 await settle(lambda: len(ib) == 1)
-                assert ib[0].body.startswith("denied:")
-                assert SECRET_TEXT.strip() not in ib[0].body
+                assert ib[0].body == "denied: malformed action arguments"
         finally:
             await lab.hub.stop()
 
@@ -625,7 +686,7 @@ def test_chat_respond_actions_prompts_local_operator(tmp_path, shared, capsys):
                 "start": (now - timedelta(hours=1)).isoformat(),
                 "end": (now + timedelta(hours=1)).isoformat(),
             },
-            "read_roots": [str(shared)],
+            "read_roots": [str(shared), str(data)],  # data inside read_roots on purpose
             "roles": {"defender": ["read_file"]},
         }), encoding="utf-8")
         actions_path = tmp_path / "actions.yaml"
@@ -668,7 +729,8 @@ def test_chat_respond_actions_prompts_local_operator(tmp_path, shared, capsys):
                     keys = json.dumps({"path": str(data / "keys.json")})
                     await a.send("node-c", keys, type="task", intent="action:read_file")
                     await settle(lambda: len(ia) == 3)
-                    assert ia[2].body.startswith("denied:")
+                    # only the CLI's protected paths stop this: data is inside read_roots
+                    assert ia[2].body == "denied: path is protected on this node"
                     assert prompts() == 2  # never prompted for the keys file
             finally:
                 stdin.put("/quit\n")

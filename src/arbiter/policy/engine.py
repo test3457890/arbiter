@@ -58,11 +58,12 @@ def normalize_allowed_path(p: str) -> str:
     """Like normalize_path for allow lists, but keeps case where the OS is case-sensitive.
 
     Case folding is safe for block lists (it blocks more). For allow lists it would
-    allow more on Linux, so case is kept there.
+    allow more on Linux, so case is kept there. For the same reason a backslash is
+    a separator only on Windows; on POSIX it is part of a file name.
     """
-    s = p.replace("\\", "/").strip()
+    s = p.strip()
     if os.name == "nt":
-        s = s.lower()
+        s = s.replace("\\", "/").lower()
     s = posixpath.normpath(s) if s else s
     return s.rstrip("/") or "/"
 
