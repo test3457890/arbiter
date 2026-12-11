@@ -41,3 +41,21 @@ that were not measured.
 | Date | Where | Nodes | Msgs | p50 ms | p95 ms | Lost | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-12-09 | 1 Windows 11 laptop, localhost, Python 3.14 | 6 | 180 | 26.5 | 36.5 | 0 | no chaos, 10 msg/s per node |
+
+## Two-node GNS3 functional test
+
+On 2026-12-11, both `/status` checks passed on commit `6c77e8e` in GNS3 2.2.56.1.
+The receiver VM hosted the hub and the receiving client at `192.0.2.10`. The
+sender VM at `192.0.2.11` used two registered identities with different roles.
+The VMs shared one direct link. There was no internet uplink, and both guests
+had no IPv4 or IPv6 default route.
+
+| Check | Observed result |
+|---|---|
+| `/status` from the authorized `operator` role | `ready` |
+| `/status` from the unauthorized `guest` role | `denied: role 'guest' may not use 'status_probe'` |
+| Receiver audit log | One `action_denied` entry for `status_probe`, attributed to `denied-sender` |
+| `arbiter verify-log` on the receiver audit log | Passed for the one-entry hash chain |
+
+The receiver stalled during its first boot. Both VMs were restored and
+snapshotted before the successful retry. Both were stopped after verification.

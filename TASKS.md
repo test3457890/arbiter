@@ -15,7 +15,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - DONE  T08 CLI chat between two local clients
 - DONE  T09 Wake-on-message stub agent
 - DONE  T10 Kill switch (file flag)
-- TODO  T11 Run hub + 2 nodes in GNS3 (no uplink). Snapshot first.
+- DONE  T11 Run the hub and two nodes in GNS3 with no uplink. [Test results](docs/stress-test.md#two-node-gns3-functional-test)
 
 ## Decisions for Brett
 - TODO  D01 License. Proposal: MIT (simple, compatible with all current deps).
