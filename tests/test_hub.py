@@ -8,13 +8,13 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedError
 
-from arbiter.agents.base import EchoStubAgent
+from arbiter.agents.base import AgentAdapter, EchoStubAgent
 from arbiter.agents.runner import AgentRunner
 from arbiter.client.node import HubRefused, Node
 from arbiter.hub.auth import KeyStore
 from arbiter.hub.server import Hub
 from arbiter.log.chain import verify_chain
-from arbiter.protocol import new_envelope, sign
+from arbiter.protocol import Envelope, new_envelope, sign
 
 
 def run(coro):
@@ -255,6 +255,45 @@ def test_wake_on_message_agent(tmp_path):
             assert reply.requires_ai is False and "[stub agent]" in reply.body
         await runner.stop()
         await lab.hub.stop()
+    run(go())
+
+
+def test_agent_recovers_after_adapter_exception(tmp_path):
+    class FailOnceAdapter(AgentAdapter):
+        def __init__(self):
+            self.failed = False
+
+        async def handle(self, env: Envelope, context: str) -> str:
+            if not self.failed:
+                self.failed = True
+                raise RuntimeError("private adapter failure details")
+            return f"handled: {env.body}"
+
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        runner = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, FailOnceAdapter())
+        inbox = []
+        try:
+            await runner.start()
+            async with lab.node("node-a", inbox) as sender:
+                first = await sender.send("agent-1", "first message", requires_ai=True)
+                await settle(lambda: len(inbox) == 1)
+                error_reply = inbox[0]
+                assert error_reply.type == "result"
+                assert error_reply.reply_to == first.id
+                assert error_reply.body == "agent error: RuntimeError"
+
+                second = await sender.send("agent-1", "next message", requires_ai=True)
+                await settle(lambda: len(inbox) == 2)
+                next_reply = inbox[1]
+                assert next_reply.type == "result"
+                assert next_reply.reply_to == second.id
+                assert next_reply.body == "handled: next message"
+        finally:
+            await runner.stop()
+            await lab.hub.stop()
+
     run(go())
 
 
