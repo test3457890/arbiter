@@ -55,12 +55,15 @@ It kept `lab_mode: false` and set `roles: {operator: [status_probe]}`. The `gues
 role had no grant. This is the setup described in the commented example in
 [`scope.example.yaml`](../config/scope.example.yaml).
 
-| Check | Observed result |
-|---|---|
-| `/status` from the authorized `operator` role | `ready` |
-| `/status` from the unauthorized `guest` role | `denied: role 'guest' may not use 'status_probe'` |
-| Receiver audit log | One `action_denied` entry for `status_probe`, attributed to `denied-sender` |
-| `arbiter verify-log` on the receiver audit log | Passed for the one-entry hash chain |
+The sender console recorded both replies.
+
+```text
+ARBTEST allowed-sender /status -> ready
+ARBTEST denied-sender /status -> denied: role 'guest' may not use 'status_probe'
+```
+
+The receiver ran `arbiter verify-log` on its audit log and recorded
+`OK: ok, 1 lines`.
 
 The receiver's serial output captured this audit event.
 
@@ -76,11 +79,26 @@ The receiver's serial output captured this audit event.
 }
 ```
 
-The sender console captured the denial text. The
-[automated regression test](../tests/test_hub.py) compares the audit event ID
-directly with the denied request ID.
+The original hub log independently recorded the request from `denied-sender`.
+Its ID matches the receiver's audit event above.
+
+```json
+{
+  "event": "routed",
+  "id": "6b51bb89-5403-4240-8fd1-346ac88cd5bc",
+  "from": "denied-sender",
+  "to": "receiver",
+  "type": "status",
+  "intent": "status_probe"
+}
+```
+
+Both records were recovered from a copy of the stopped receiver's disk after
+replaying the filesystem journal on the copy. The hub log verified with ten
+entries, and the receiver audit log verified with one entry. The
+[automated regression test](../tests/test_hub.py#L72) also checks the ID match.
 
 On the first attempt, the receiver stalled at `Loading essential drivers`
 before the test harness started. Both VMs were restored, configured with one
 vCPU and two SATA ports, and snapshotted before the successful retry. Both were
-stopped after verification.
+stopped after verification. The cause of the initial stall remains undetermined.
