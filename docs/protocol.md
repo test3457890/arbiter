@@ -68,7 +68,9 @@ with `ok: `, `denied: ` or `error: `. In chat, `/do ACTION JSON` sends a request
 ## Session start
 
 1. Client sends `type: status, intent: register, to: hub`, signed.
-2. Hub replies `registered`, then sends any queued messages.
+2. Hub replies `registered` with `ref` set to the register envelope's id, then sends any
+   queued messages. The client refuses a `registered` frame whose `hub_sig` fails or whose
+   `ref` is not its own register id, so an old captured reply cannot be replayed.
 
 ## Hub checks (in order)
 

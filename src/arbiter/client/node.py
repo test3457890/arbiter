@@ -63,6 +63,9 @@ class Node:
         frame = open_frame(raw, self.key)
         if frame["kind"] != "registered":
             raise HubRefused(frame.get("info") or "register failed")
+        if frame.get("ref") != reg.id:
+            # a replayed "registered" frame from an earlier session
+            raise HubRefused("hub reply does not match this register")
         self._reader = asyncio.create_task(self._read_loop())
 
     async def close(self) -> None:

@@ -4,17 +4,17 @@ Status of each item: **Handled** (code + test), **Partial**, or **Open**.
 
 | Threat | Example | Status | Notes |
 |---|---|---|---|
-| Spoofing: fake node id | rogue sends `from: node-a` | Handled | `from` must match the registered connection, and the HMAC must verify |
-| Spoofing: fake hub | rogue box pretends to be the hub | Partial | frames carry `hub_sig`, but no TLS, so a MITM can still read traffic |
-| Tampering: edit in transit | change body of a signed message | Handled | signature fails |
+| Spoofing: fake node id | rogue sends `from: node-a` | Handled | `from` must match the registered connection, and the HMAC must verify. A wrong-key register does not kick the real node (tests/test_rogue.py) |
+| Spoofing: fake hub | rogue box pretends to be the hub | Partial | frames carry `hub_sig` (also over `sender_role`), and the client checks the `registered` reply answers its own register (tests/test_rogue.py). No TLS, so a MITM can still read traffic |
+| Tampering: edit in transit | change body of a signed message | Handled | signature fails (tests/test_rogue.py) |
 | Tampering: edit the log | change a past log line | Handled | hash chain breaks, `arbiter verify-log` finds the line |
 | Tampering: truncate the log | delete the last N lines | Open | needs the last hash stored elsewhere (Phase 3 backups) |
 | Repudiation | "I never sent that" | Partial | HMAC is shared with the hub, so the hub could forge. Ed25519 fixes this (D02) |
 | Info disclosure: sniffing | read lab traffic | Open | no TLS yet (D03). Isolated switch only |
 | Info disclosure: secrets in logs | password pasted in chat | Partial | regex redaction, will miss some formats |
-| DoS: flood | 10,000 msgs per second | Partial | 20 msgs per second per connection, 64 KB frame cap. Week 3 stress test |
+| DoS: flood | 10,000 msgs per second | Partial | 20 msgs per second per connection, 64 KB frame cap. Tests show the excess is refused and an honest node still gets through. The limit resets on reconnect and registration has no limit of its own. Load numbers come from T14 |
 | DoS: oversized message | 10 MB body | Handled | frame cap and 1500 char body limit |
-| Replay | resend an old signed message | Handled | id must be new, timestamp within 300 s |
+| Replay | resend an old signed message | Handled | id must be new (kept in SQLite, so also after a hub restart), timestamp within 300 s (tests/test_rogue.py) |
 | Elevation: out-of-scope action | agent asks to scan 8.8.8.8 | Handled in engine | `/status`, `read_file`, `run_readonly_diag` are gated on the receiving node by policy and approval (tests/test_actions.py). `lab_scan` has no client executor yet |
 | Elevation: read secrets via `read_file` | ask for `data/keys.json` or a link to it | Partial | only under `read_roots` (empty by default), links and junctions resolved, UNC and data streams refused, node data, keys file (and its link target) and config protected (tests; link tests run on Linux CI only). Not covered: hard links to a protected file. Keys file, hard block and link escape also verified in GNS3 |
 | Elevation: skip the prompt | sender sets `risk: none` | Handled | receiver uses its own `actions.yaml` risk (test) |

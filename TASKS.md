@@ -29,7 +29,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - DONE  `read_file` and `run_readonly_diag` gated by local policy, protected paths and approval. Proven by automated tests (`tests/test_actions.py`).
   - DONE  Real-action cases verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-real-action-test-t12)
   - TODO  `lab_scan` client executor (planned, denied as not available until then).
-- TODO  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests)
+- DONE  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests). `tests/test_rogue.py`; disabling any of 14 hub and client controls makes a test fail.
 - TODO  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes
 
 ## Planned device rollout
