@@ -28,3 +28,12 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - DONE  `/status` policy and approval verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-status-approval-test)
 - TODO  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests)
 - TODO  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes
+
+## Planned device rollout
+- TODO  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
+- TODO  T16 Pilot on the owner's own machines first, on an isolated network.
+- TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
+
+## Planned use cases
+- TODO  T18 Pilot StudyGOAT tutoring with a learner's question and an agent reply.
+- TODO  T19 Pilot two-PC Rescue Link with local approval on the PC receiving help.

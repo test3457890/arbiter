@@ -4,22 +4,32 @@
 |---|---|---|
 | 0 | Scaffold, docs, schema, configs, policy engine, log chain, CI | Built |
 | 1 | Hub + client on localhost, signed messages, store, CLI chat, wake stub | Built |
-| 2 | Policy end to end, approval prompts, rogue-node tests, stress runs | Next |
-| 3 | Compressor in the message path, rolling summary, usage meter, 3-place backups | Later |
-| 4 | Ollama dispatcher (router, summarizer, second reviewer), 50-case test set | Later |
-| 5 | Cloud AI adapters, purple-lab mode, StudyGOAT and Rescue Link stubs | Later |
+| 2 | Client policy and approval, rogue-node tests, stress runs | In progress. `/status` policy and approval [verified in GNS3](stress-test.md#two-node-gns3-status-approval-test). |
+| 3 | Compressor in the message path, rolling summary, usage meter, 3-place backups | Planned |
+| 4 | Ollama dispatcher (router, summarizer, second reviewer), 50-case test set | Planned |
+| 5 | Cloud AI adapters, purple-lab mode, StudyGOAT and Rescue Link pilots | Planned |
 
 ## Week plan
 
 1. Hub + 2 GNS3 nodes, short JSON, wake-on-message.
 2. Scope file, allowlist, approval prompt. Try to break it from a rogue node.
 3. 10 to 20 GNS3 nodes, stress test.
-4. Real hardware on an isolated switch or VLAN.
+4. Pilot on the owner's machines first, on an isolated switch or VLAN.
 
-## Before real hardware
+## Device rollout
 
-- Ed25519 per-node keys (D02)
-- TLS (D03)
-- Each node gets only its own key, not the whole keys file
+| Milestone | Status |
+|---|---|
+| Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). Each node keeps its private key. | Planned |
+| Provide a guided setup for enrolling a new machine and confirming it can connect. | Planned |
+| Try the hardened setup on the owner's machines first. | Planned |
+| Complete a security review and resolve its blockers before inviting friends to opt in. | Planned |
+
+## Later use cases
+
+| Use case | Status |
+|---|---|
+| StudyGOAT tutoring. Send a learner's question to a tutor agent and return a short explanation. | Planned |
+| Two-PC Rescue Link. Use a second PC to help diagnose a problem on the first, with approval on the PC receiving help. | Planned |
 
 Add features only when a real test shows the need.
