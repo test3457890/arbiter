@@ -1,0 +1,144 @@
+"""A node connects to the hub, registers, sends signed envelopes and gets deliveries.
+
+`send()` waits for the hub's ack (message stored) or raises HubRefused.
+Incoming deliveries go to `on_message`, run as tasks so a handler can itself send
+and wait for an ack without blocking the reader.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+from typing import Any, Awaitable, Callable
+
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
+
+from arbiter.protocol import (
+    MAX_FRAME_BYTES,
+    Envelope,
+    FrameError,
+    new_envelope,
+    open_frame,
+    sign,
+)
+
+Handler = Callable[[Envelope], Awaitable[None] | None]
+
+
+class HubRefused(Exception):
+    """The hub refused a message. str(exc) is the hub's reason."""
+
+
+class Node:
+    def __init__(self, node_id: str, key: bytes, url: str, on_message: Handler | None = None):
+        self.id = node_id
+        self.key = key
+        self.url = url
+        self.on_message = on_message
+        self.ws: ClientConnection | None = None
+        self._acks: dict[str, asyncio.Future[str]] = {}
+        self._reader: asyncio.Task[None] | None = None
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self.errors: list[str] = []  # hub errors with no matching pending send
+        self.bad_frames = 0
+
+    async def connect(self, timeout: float = 10) -> None:
+        self.ws = await connect(self.url, max_size=MAX_FRAME_BYTES)
+        reg = sign(new_envelope(from_=self.id, to="hub", type="status", intent="register"), self.key)
+        await self.ws.send(reg.to_json())
+        raw = await asyncio.wait_for(self.ws.recv(), timeout=timeout)
+        frame = open_frame(raw, self.key)
+        if frame["kind"] != "registered":
+            raise HubRefused(frame.get("info") or "register failed")
+        self._reader = asyncio.create_task(self._read_loop())
+
+    async def close(self) -> None:
+        if self.ws is not None:
+            await self.ws.close()
+        if self._reader is not None:
+            self._reader.cancel()
+            try:
+                await self._reader
+            except (asyncio.CancelledError, Exception):
+                pass
+        for t in list(self._tasks):
+            t.cancel()
+
+    async def __aenter__(self) -> Node:
+        await self.connect()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    async def _read_loop(self) -> None:
+        assert self.ws is not None
+        try:
+            async for raw in self.ws:
+                try:
+                    frame = open_frame(raw, self.key)
+                except FrameError:
+                    self.bad_frames += 1  # not from the hub, ignore
+                    continue
+                kind, ref = frame.get("kind"), frame.get("ref")
+                if kind == "ack" and ref in self._acks:
+                    fut = self._acks.pop(ref)
+                    if not fut.done():
+                        fut.set_result(frame.get("info", ""))
+                elif kind == "error":
+                    info = frame.get("info") or "error"
+                    if ref in self._acks:
+                        fut = self._acks.pop(ref)
+                        if not fut.done():
+                            fut.set_exception(HubRefused(info))
+                    else:
+                        self.errors.append(info)
+                elif kind == "deliver" and frame.get("envelope"):
+                    env = Envelope.model_validate(frame["envelope"])
+                    if self.on_message is not None:
+                        t = asyncio.create_task(self._dispatch(env))
+                        self._tasks.add(t)
+                        t.add_done_callback(self._tasks.discard)
+        except ConnectionClosed:
+            pass
+        finally:
+            for fut in self._acks.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("connection to hub closed"))
+            self._acks.clear()
+
+    async def _dispatch(self, env: Envelope) -> None:
+        assert self.on_message is not None
+        result = self.on_message(env)
+        if inspect.isawaitable(result):
+            await result
+
+    async def send_envelope(self, env: Envelope, timeout: float = 10) -> Envelope:
+        if self.ws is None:
+            raise ConnectionError("not connected")
+        signed = sign(env, self.key)
+        fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._acks[signed.id] = fut
+        await self.ws.send(signed.to_json())
+        await asyncio.wait_for(fut, timeout=timeout)
+        return signed
+
+    async def send(
+        self,
+        to: str,
+        body: str = "",
+        *,
+        type: str = "chat",
+        intent: str = "say",
+        session: str = "default",
+        requires_ai: bool = False,
+        risk: str = "none",
+        reply_to: str | None = None,
+        timeout: float = 10,
+    ) -> Envelope:
+        env = new_envelope(
+            from_=self.id, to=to, body=body, type=type, intent=intent, session=session,
+            requires_ai=requires_ai, risk=risk, reply_to=reply_to,
+        )
+        return await self.send_envelope(env, timeout=timeout)

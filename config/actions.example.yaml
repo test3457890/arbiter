@@ -1,0 +1,52 @@
+# Allowlist of actions. Anything not listed here is denied.
+# There is deliberately NO "run any shell command" action.
+#
+# category: read | diag | comms | offensive
+# risk:     none (no prompt) | low (one click) | high (click + second confirm)
+# needs_target: true means the target must be inside scope.yaml targets
+
+actions:
+  send_message:
+    category: comms
+    risk: none
+    needs_target: false
+    description: "Send a short message through the hub."
+
+  read_file:
+    category: read
+    risk: low
+    needs_target: false
+    description: "Read one file on this machine and send a short excerpt."
+
+  run_readonly_diag:
+    category: diag
+    risk: low
+    needs_target: false
+    description: "Run a fixed read-only diagnostic (ipconfig /all, netsh wlan show interfaces, ip a)."
+
+  lab_scan:
+    category: offensive
+    risk: high
+    needs_target: true
+    description: "Port scan an in-scope lab host. Lab mode only."
+
+hard_blocks:
+  services:
+    - WlanSvc               # WLAN AutoConfig
+    - Wcmsvc
+    - WinHttpAutoProxySvc
+    - Dhcp
+    - Dnscache
+    - NlaSvc
+    - WinDefend             # Microsoft Defender
+    - mpssvc                # Windows Firewall
+    - BFE                   # Base Filtering Engine (firewall depends on it)
+  paths:
+    - "C:/Windows"
+    - "C:/Program Files"
+    - "C:/Program Files (x86)"
+    - "/etc"
+    - "/boot"
+    - "/bin"
+    - "/sbin"
+    - "/usr"

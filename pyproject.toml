@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arbiter"
+version = "0.1.0"
+description = "Prototype hub for short signed messages between people, machines and AI agents."
+readme = "README.md"
+requires-python = ">=3.12"
+# Licenses (verify on PyPI before any release): websockets BSD-3-Clause,
+# pydantic MIT, PyYAML MIT.
+dependencies = [
+  "websockets>=14",
+  "pydantic>=2.11",
+  "PyYAML>=6",
+]
+
+[project.optional-dependencies]
+# pytest MIT, ruff MIT, jsonschema MIT (verify before release)
+dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4"]
+
+[project.scripts]
+arbiter = "arbiter.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

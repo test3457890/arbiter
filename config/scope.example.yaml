@@ -1,0 +1,26 @@
+# Scope file. Copy to config/scope.yaml (git-ignored) and edit.
+# DEFAULT: deny all. Nothing is allowed until a human fills this in.
+
+authorized_by: ""        # who wrote and signed off this scope (required)
+window:
+  start: null            # ISO time, UTC, e.g. "2026-12-20T14:00:00Z" (required)
+  end: null
+lab_mode: false          # offensive actions only allowed when true
+targets: []              # list of {cidr: "..."} or {host: "..."}
+roles: {}                # role name -> list of action names from actions.yaml
+
+# ------------------------------------------------------------------
+# LAB EXAMPLE (GNS3, no uplink). Uncomment and edit for a real session.
+# ------------------------------------------------------------------
+# authorized_by: "Brett (owner of the GNS3 lab), CYB lab session 1"
+# window:
+#   start: "2026-12-20T14:00:00Z"
+#   end:   "2026-12-20T18:00:00Z"
+# lab_mode: true
+# targets:
+#   - cidr: "10.10.0.0/24"     # GNS3 lab switch
+#   - host: "lab-victim-1"
+# roles:
+#   defender: [read_file, run_readonly_diag, send_message]
+#   attacker: [send_message, lab_scan]
+#   agent:    [send_message]

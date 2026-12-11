@@ -1,0 +1,70 @@
+# Arbiter
+
+**Prototype. Proof of concept. Not a product. Not reviewed for security.**
+
+Arbiter is a small local hub that moves short signed JSON messages between people,
+computers and AI agents. Plain code does the chores (routing, logging, checks).
+Agents sleep until a message that needs them arrives.
+
+Status: Phase 0 (scaffold) and Phase 1 (hub + client on localhost) built.
+See [TASKS.md](TASKS.md) and [docs/roadmap.md](docs/roadmap.md).
+
+## Quick start (Windows, PowerShell)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+pytest
+```
+
+Make keys for a hub and two nodes (stored in `data/keys.json`, git-ignored):
+
+```powershell
+arbiter keygen node-a --role defender
+arbiter keygen node-b --role attacker
+arbiter keygen agent-1 --role agent
+```
+
+Start the hub (localhost only by default):
+
+```powershell
+arbiter hub
+```
+
+In two more terminals:
+
+```powershell
+arbiter chat node-a --to node-b
+arbiter chat node-b --to node-a
+```
+
+Wake-on-message stub agent (a third terminal):
+
+```powershell
+arbiter agent agent-1
+```
+
+In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do not.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `arbiter keygen NODE --role ROLE` | make a node key |
+| `arbiter hub` | run the hub |
+| `arbiter chat NODE --to PEER` | interactive chat |
+| `arbiter send NODE --to PEER "text"` | send one message and exit |
+| `arbiter agent NODE` | run the stub agent (wakes only on `requires_ai`) |
+| `arbiter verify-log data/hub.log.jsonl` | check the log hash chain |
+| `arbiter policy-check ROLE ACTION --target X` | ask the policy engine |
+| `arbiter kill` / `arbiter unkill` | freeze or unfreeze the hub |
+
+Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/quit`.
+
+## Rules
+
+- Lab use only, on networks you own or are authorized to test.
+- No internet uplink in the GNS3 lab.
+- Snapshot VMs before every test run.
+- Read [docs/safety.md](docs/safety.md) and [SECURITY.md](SECURITY.md).

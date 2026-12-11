@@ -1,0 +1,257 @@
+"""Command line: arbiter keygen | hub | chat | send | agent | verify-log | kill | unkill | policy-check."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import ipaddress
+import sys
+from pathlib import Path
+
+from arbiter.hub.auth import KeyStore, load_node_key
+from arbiter.protocol import Envelope
+
+DEFAULT_URL = "ws://127.0.0.1:8765"
+
+
+def _keys_path(args: argparse.Namespace) -> Path:
+    return Path(args.data) / "keys.json"
+
+
+def _print_env(env: Envelope) -> None:
+    tag = f"{env.type}"
+    if env.requires_ai:
+        tag += ", ai"
+    print(f"\n[{env.from_} -> {env.to} | {tag}] {env.body}", flush=True)
+
+
+# ---------- commands ----------
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    ks = KeyStore(_keys_path(args))
+    key = ks.generate(args.node, args.role)
+    print(f"Key for '{args.node}' (role {args.role}) saved to {_keys_path(args)}")
+    if args.show:
+        print("Copy to that node only, then set it there with:")
+        print(f'  $env:ARBITER_KEY = "{key.hex()}"')
+    return 0
+
+
+def cmd_hub(args: argparse.Namespace) -> int:
+    from arbiter.hub.server import Hub
+
+    try:
+        loopback = ipaddress.ip_address(args.host).is_loopback
+    except ValueError:
+        loopback = args.host == "localhost"
+    if not loopback:
+        print(f"WARNING: binding {args.host}. No TLS yet. Isolated lab switch only.")
+    hub = Hub(args.data, host=args.host, port=args.port)
+    print(f"Hub on ws://{args.host}:{args.port}  data: {args.data}  (Ctrl+C to stop)")
+    try:
+        asyncio.run(hub.serve_forever())
+    except KeyboardInterrupt:
+        print("Hub stopped.")
+    return 0
+
+
+async def _chat(args: argparse.Namespace) -> None:
+    from arbiter.client.node import HubRefused, Node
+
+    key = load_node_key(args.node, _keys_path(args))
+    node = Node(args.node, key, args.url, on_message=_print_env)
+    await node.connect()
+    to = args.to
+    print(f"Connected as {args.node}. Sending to {to}. /to NODE  /ai TEXT  /hs TEXT  /quit")
+    try:
+        while True:
+            line = await asyncio.to_thread(sys.stdin.readline)
+            if not line:
+                break
+            line = line.strip()
+            if not line:
+                continue
+            if line == "/quit":
+                break
+            if line.startswith("/to "):
+                to = line[4:].strip()
+                print(f"now sending to {to}")
+                continue
+            kw: dict = {}
+            if line.startswith("/ai "):
+                line, kw = line[4:], {"requires_ai": True}
+            elif line.startswith("/hs "):
+                line, kw = line[4:], {"type": "handshake", "intent": "handshake"}
+            try:
+                await node.send(to, line, session=args.session, **kw)
+            except HubRefused as exc:
+                print(f"refused by hub: {exc}")
+            except Exception as exc:  # show it, keep the chat alive
+                print(f"error: {exc}")
+    finally:
+        await node.close()
+
+
+def cmd_chat(args: argparse.Namespace) -> int:
+    try:
+        asyncio.run(_chat(args))
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+async def _send(args: argparse.Namespace) -> int:
+    from arbiter.client.node import HubRefused, Node
+
+    key = load_node_key(args.node, _keys_path(args))
+    async with Node(args.node, key, args.url) as node:
+        try:
+            env = await node.send(
+                args.to, args.text, type=args.type, intent=args.intent,
+                session=args.session, requires_ai=args.ai,
+            )
+        except HubRefused as exc:
+            print(f"refused by hub: {exc}")
+            return 2
+    print(f"stored by hub: {env.id}")
+    return 0
+
+
+def cmd_send(args: argparse.Namespace) -> int:
+    return asyncio.run(_send(args))
+
+
+async def _agent(args: argparse.Namespace) -> None:
+    from arbiter.agents.base import EchoStubAgent
+    from arbiter.agents.runner import AgentRunner
+
+    key = load_node_key(args.node, _keys_path(args))
+    runner = AgentRunner(args.node, key, args.url, EchoStubAgent())
+    await runner.start()
+    print(f"Agent {args.node} sleeping. Wakes only on requires_ai chat/task. Ctrl+C to stop.")
+    try:
+        last = (0, 0)
+        while True:
+            await asyncio.sleep(1)
+            now = (runner.wakes, runner.skipped)
+            if now != last:
+                print(f"wakes={runner.wakes} skipped (no AI needed)={runner.skipped}", flush=True)
+                last = now
+    finally:
+        await runner.stop()
+
+
+def cmd_agent(args: argparse.Namespace) -> int:
+    try:
+        asyncio.run(_agent(args))
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_verify_log(args: argparse.Namespace) -> int:
+    from arbiter.log.chain import verify_chain
+
+    ok, line, reason = verify_chain(args.path)
+    print(("OK: " if ok else f"BROKEN at line {line}: ") + reason)
+    return 0 if ok else 1
+
+
+def cmd_kill(args: argparse.Namespace) -> int:
+    p = Path(args.data) / "KILL"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("frozen by arbiter kill\n", encoding="utf-8")
+    print(f"Hub frozen. All messages refused until: arbiter unkill  ({p})")
+    return 0
+
+
+def cmd_unkill(args: argparse.Namespace) -> int:
+    p = Path(args.data) / "KILL"
+    p.unlink(missing_ok=True)
+    print("Hub unfrozen.")
+    return 0
+
+
+def cmd_policy_check(args: argparse.Namespace) -> int:
+    from arbiter.policy.engine import PolicyEngine
+
+    eng = PolicyEngine.from_files(args.scope, args.actions)
+    d = eng.check(args.role, args.action, target=args.target,
+                  paths=args.path or [], services=args.service or [])
+    verdict = "ALLOW" if d.allowed else "DENY"
+    extra = ""
+    if d.allowed:
+        extra = " (second confirm)" if d.needs_second_confirm else (
+            " (needs approval)" if d.needs_approval else "")
+    print(f"{verdict}: {d.reason}{extra}")
+    return 0 if d.allowed else 1
+
+
+# ---------- parser ----------
+
+def _default_cfg(name: str) -> str:
+    real = Path("config") / f"{name}.yaml"
+    return str(real if real.exists() else Path("config") / f"{name}.example.yaml")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="arbiter", description="Arbiter prototype hub and client.")
+    p.add_argument("--data", default="data", help="data folder (keys, store, log)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("keygen", help="make a node key")
+    s.add_argument("node")
+    s.add_argument("--role", required=True)
+    s.add_argument("--show", action="store_true", help="print the key to copy to that node")
+    s.set_defaults(func=cmd_keygen)
+
+    s = sub.add_parser("hub", help="run the hub")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.set_defaults(func=cmd_hub)
+
+    for name, func, helptext in (("chat", cmd_chat, "interactive chat"),
+                                 ("send", cmd_send, "send one message")):
+        s = sub.add_parser(name, help=helptext)
+        s.add_argument("node")
+        s.add_argument("--to", required=True)
+        s.add_argument("--url", default=DEFAULT_URL)
+        s.add_argument("--session", default="default")
+        if name == "send":
+            s.add_argument("text")
+            s.add_argument("--ai", action="store_true", help="set requires_ai (wakes agents)")
+            s.add_argument("--type", default="chat")
+            s.add_argument("--intent", default="say")
+        s.set_defaults(func=func)
+
+    s = sub.add_parser("agent", help="run the wake-on-message stub agent")
+    s.add_argument("node")
+    s.add_argument("--url", default=DEFAULT_URL)
+    s.set_defaults(func=cmd_agent)
+
+    s = sub.add_parser("verify-log", help="check the log hash chain")
+    s.add_argument("path", nargs="?", default="data/hub.log.jsonl")
+    s.set_defaults(func=cmd_verify_log)
+
+    sub.add_parser("kill", help="freeze the hub").set_defaults(func=cmd_kill)
+    sub.add_parser("unkill", help="unfreeze the hub").set_defaults(func=cmd_unkill)
+
+    s = sub.add_parser("policy-check", help="ask the policy engine about an action")
+    s.add_argument("role")
+    s.add_argument("action")
+    s.add_argument("--target")
+    s.add_argument("--path", action="append")
+    s.add_argument("--service", action="append")
+    s.add_argument("--scope", default=_default_cfg("scope"))
+    s.add_argument("--actions", default=_default_cfg("actions"))
+    s.set_defaults(func=cmd_policy_check)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

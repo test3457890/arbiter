@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# runtime data: keys, message store, logs
+data/
+*.db
+*.log.jsonl
+
+# real configs stay local; only *.example.yaml is committed
+config/scope.yaml
+config/actions.yaml
+.env

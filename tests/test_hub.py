@@ -1,0 +1,294 @@
+"""Phase 1 end to end: real hub on a random localhost port, real WebSocket clients."""
+
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from websockets.asyncio.client import connect
+
+from arbiter.agents.base import EchoStubAgent
+from arbiter.agents.runner import AgentRunner
+from arbiter.client.node import HubRefused, Node
+from arbiter.hub.auth import KeyStore
+from arbiter.hub.server import Hub
+from arbiter.log.chain import verify_chain
+from arbiter.protocol import new_envelope, sign
+
+
+def run(coro):
+    return asyncio.run(asyncio.wait_for(coro, timeout=30))
+
+
+class Lab:
+    def __init__(self, tmp_path):
+        self.tmp = tmp_path
+        ks = KeyStore(tmp_path / "keys.json")
+        self.keys = {
+            "node-a": ks.generate("node-a", "defender"),
+            "node-b": ks.generate("node-b", "attacker"),
+            "node-c": ks.generate("node-c", "defender"),
+            "agent-1": ks.generate("agent-1", "agent"),
+        }
+        self.hub = Hub(tmp_path, port=0)
+
+    @property
+    def url(self):
+        return f"ws://127.0.0.1:{self.hub.port}"
+
+    def node(self, name, inbox=None):
+        cb = (lambda e: inbox.append(e)) if inbox is not None else None
+        return Node(name, self.keys[name], self.url, on_message=cb)
+
+
+async def settle(pred, timeout=3.0):
+    end = asyncio.get_running_loop().time() + timeout
+    while not pred():
+        if asyncio.get_running_loop().time() > end:
+            raise AssertionError("condition not met in time")
+        await asyncio.sleep(0.02)
+
+
+def test_two_clients_chat_and_ack(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        inbox_b = []
+        async with lab.node("node-a") as a, lab.node("node-b", inbox_b):
+            sent = await a.send("node-b", "DEFENDER READY?", session="lab1")
+            await settle(lambda: len(inbox_b) == 1)
+            got = inbox_b[0]
+            assert got.id == sent.id and got.body == "DEFENDER READY?" and got.from_ == "node-a"
+        await lab.hub.stop()
+        assert verify_chain(tmp_path / "hub.log.jsonl")[0]
+    run(go())
+
+
+def test_offline_recipient_gets_message_on_connect(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a:
+            await a.send("node-b", "queued while you were away")
+        inbox = []
+        async with lab.node("node-b", inbox):
+            await settle(lambda: len(inbox) == 1)
+            assert inbox[0].body == "queued while you were away"
+        await lab.hub.stop()
+    run(go())
+
+
+def test_acked_message_survives_hub_restart(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a:
+            await a.send("node-b", "survive restart")
+        await lab.hub.stop()
+
+        lab.hub = Hub(tmp_path, port=0)
+        await lab.hub.start()
+        inbox = []
+        async with lab.node("node-b", inbox):
+            await settle(lambda: len(inbox) == 1)
+        await lab.hub.stop()
+        assert verify_chain(tmp_path / "hub.log.jsonl")[0]
+    run(go())
+
+
+def test_broadcast_and_role_routing(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        ia, ib, ic = [], [], []
+        async with lab.node("node-a", ia) as a, lab.node("node-b", ib) as b, \
+                lab.node("node-c", ic):
+            await b.send("role:defender", "to defenders")
+            await settle(lambda: len(ia) == 1 and len(ic) == 1)
+            assert ib == []
+            await a.send("broadcast", "to all")
+            await settle(lambda: len(ib) == 1 and len(ic) == 2)
+            assert len(ia) == 1  # sender does not get its own broadcast
+        await lab.hub.stop()
+    run(go())
+
+
+def test_spoofed_from_refused(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        inbox = []
+        async with lab.node("node-b") as rogue, lab.node("node-a", inbox):
+            # rogue signs with its own key but claims to be node-a
+            fake = new_envelope(from_="node-a", to="node-a", body="trust me")
+            with pytest.raises(HubRefused, match="from does not match"):
+                await rogue.send_envelope(fake)
+            await asyncio.sleep(0.2)
+            assert inbox == []
+        await lab.hub.stop()
+    run(go())
+
+
+def test_register_with_wrong_key_rejected(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        bad = Node("node-a", b"z" * 32, lab.url)
+        with pytest.raises(Exception):
+            await bad.connect()
+        await lab.hub.stop()
+    run(go())
+
+
+def test_unregistered_node_rejected(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        with pytest.raises(Exception):
+            await Node("intruder", b"z" * 32, lab.url).connect()
+        await lab.hub.stop()
+    run(go())
+
+
+def test_replay_and_stale_refused(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a, lab.node("node-b"):
+            sent = await a.send("node-b", "once")
+            with pytest.raises(HubRefused, match="replay"):
+                await a.send_envelope(sent)
+            old = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime(
+                "%Y-%m-%dT%H:%M:%S.%fZ")
+            with pytest.raises(HubRefused, match="stale"):
+                await a.send_envelope(new_envelope(from_="node-a", to="node-b", ts=old))
+        await lab.hub.stop()
+    run(go())
+
+
+def test_malformed_and_oversized(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a:
+            await a.ws.send("{not json")
+            await a.ws.send(json.dumps({"id": "x"}))
+            await settle(lambda: a.errors.count("malformed") == 2)
+        # 100 KB frame is over the 64 KB cap: hub closes that connection
+        b = lab.node("node-b")
+        await b.connect()
+        await b.ws.send("x" * 100_000)
+        await settle(lambda: b.ws.close_code is not None)
+        # hub is still alive for others
+        inbox = []
+        async with lab.node("node-c") as c, lab.node("node-a", inbox):
+            await c.send("node-a", "still up")
+            await settle(lambda: len(inbox) == 1)
+        await lab.hub.stop()
+    run(go())
+
+
+def test_handshake_gate(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as d, lab.node("node-b") as atk:
+            with pytest.raises(HubRefused, match="DEFENDER READY"):
+                await atk.send("node-a", "nmap", type="task", intent="attack scan", session="p1")
+            await d.send("node-b", "DEFENDER READY", type="handshake", session="p1")
+            await atk.send("node-a", "nmap", type="task", intent="attack scan", session="p1")
+            # handshake in one session does not unlock another
+            with pytest.raises(HubRefused):
+                await atk.send("node-a", "x", type="task", intent="attack", session="p2")
+        await lab.hub.stop()
+    run(go())
+
+
+def test_kill_switch(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a, lab.node("node-b"):
+            (tmp_path / "KILL").write_text("x")
+            with pytest.raises(HubRefused, match="hub frozen"):
+                await a.send("node-b", "blocked")
+            # the refused message was never stored
+            assert lab.hub.store.counts()["messages"] == 2  # just the two registers
+            (tmp_path / "KILL").unlink()
+            await a.send("node-b", "back")
+        await lab.hub.stop()
+    run(go())
+
+
+def test_rate_limit(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        async with lab.node("node-a") as a, lab.node("node-b"):
+            for _ in range(40):
+                e = sign(new_envelope(from_="node-a", to="node-b", body="flood"), a.key)
+                await a.ws.send(e.to_json())
+            await settle(lambda: "rate limited" in a.errors)
+        await lab.hub.stop()
+    run(go())
+
+
+def test_wake_on_message_agent(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        runner = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent())
+        await runner.start()
+        inbox = []
+        async with lab.node("node-a", inbox) as a:
+            await a.send("agent-1", "status ping", type="status")
+            await a.send("agent-1", "just chatting")
+            await settle(lambda: runner.skipped == 2)
+            assert runner.wakes == 0 and inbox == []
+
+            q = await a.send("agent-1", "what is 2+2", requires_ai=True)
+            await settle(lambda: len(inbox) == 1)
+            reply = inbox[0]
+            assert runner.wakes == 1
+            assert reply.type == "result" and reply.reply_to == q.id
+            assert reply.requires_ai is False and "[stub agent]" in reply.body
+        await runner.stop()
+        await lab.hub.stop()
+    run(go())
+
+
+def test_two_agents_cannot_loop(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        KeyStore(tmp_path / "keys.json").generate("agent-2", "agent")
+        lab.keys["agent-2"] = KeyStore(tmp_path / "keys.json").key("agent-2")
+        lab.hub = Hub(tmp_path, port=0)  # reload keys
+        await lab.hub.start()
+        r1 = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent())
+        r2 = AgentRunner("agent-2", lab.keys["agent-2"], lab.url, EchoStubAgent())
+        await r1.start()
+        await r2.start()
+        # agent-1 asks agent-2 a real question; agent-2 replies with a result; no more wakes
+        await r1.node.send("agent-2", "hello", requires_ai=True)
+        await settle(lambda: r2.wakes == 1 and r1.skipped == 1)
+        await asyncio.sleep(0.5)
+        assert r1.wakes == 0 and r2.wakes == 1
+        await r1.stop()
+        await r2.stop()
+        await lab.hub.stop()
+    run(go())
+
+
+def test_hub_frames_signed_per_node(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        # a raw client that does not know node-a's key cannot validate frames meant for node-a
+        async with connect(lab.url) as ws:
+            reg = sign(new_envelope(from_="node-a", to="hub", type="status", intent="register"),
+                       lab.keys["node-a"])
+            await ws.send(reg.to_json())
+            frame = json.loads(await ws.recv())
+            assert frame["kind"] == "registered" and frame["hub_sig"].startswith("hmac-sha256:")
+        await lab.hub.stop()
+    run(go())

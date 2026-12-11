@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/arbiter/message.schema.json",
+  "title": "Arbiter message envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "ts", "from", "to", "session", "type"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "ts": {"type": "string", "format": "date-time"},
+    "from": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"},
+    "to": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9-]{0,62}|role:[a-z0-9-]{1,32}|broadcast)$"
+    },
+    "session": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$"},
+    "type": {
+      "enum": ["chat", "task", "result", "status", "handshake",
+               "approval_request", "approval", "error"]
+    },
+    "intent": {"type": "string", "maxLength": 80},
+    "body": {"type": "string", "maxLength": 1500},
+    "attachments": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "sha256", "bytes", "stored_at"],
+        "properties": {
+          "name": {"type": "string", "maxLength": 255},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "bytes": {"type": "integer", "minimum": 0},
+          "stored_at": {"type": "string", "maxLength": 512}
+        }
+      }
+    },
+    "summary_ref": {"type": ["string", "null"], "maxLength": 256},
+    "reply_to": {"type": ["string", "null"], "format": "uuid"},
+    "requires_ai": {"type": "boolean"},
+    "risk": {"enum": ["none", "low", "high"]},
+    "sig": {"type": "string"}
+  }
+}

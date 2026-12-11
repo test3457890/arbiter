@@ -1,0 +1,64 @@
+# Protocol
+
+Schema: [schemas/message.schema.json](../schemas/message.schema.json).
+Code: `src/arbiter/protocol.py`.
+
+## Envelope (client to hub)
+
+```json
+{
+  "id": "uuid4",
+  "ts": "2026-12-20T15:04:05.123456Z",
+  "from": "node-a",
+  "to": "node-b | role:defender | broadcast | hub",
+  "session": "lab1",
+  "type": "chat | task | result | status | handshake | approval_request | approval | error",
+  "intent": "short verb phrase",
+  "body": "max 1500 chars",
+  "attachments": [{"name": "", "sha256": "", "bytes": 0, "stored_at": ""}],
+  "summary_ref": null,
+  "reply_to": null,
+  "requires_ai": false,
+  "risk": "none | low | high",
+  "sig": "hmac-sha256:HEX"
+}
+```
+
+- `reply_to` is new (not in the master prompt). It links a result to its request.
+- Node ids: lowercase letters, digits, dashes, max 63 chars.
+- Signature: HMAC-SHA256 over the canonical JSON of every field except `sig`
+  (sorted keys, no spaces, UTF-8).
+
+## Frames (hub to client)
+
+```json
+{"kind": "registered | ack | deliver | error", "ref": "envelope id or null",
+ "info": "short text", "envelope": {...} or null, "hub_sig": "hmac-sha256:HEX"}
+```
+
+`hub_sig` is signed with the receiving node's own key, so each client can check
+that a frame came from the hub.
+
+## Session start
+
+1. Client sends `type: status, intent: register, to: hub`, signed.
+2. Hub replies `registered`, then sends any queued messages.
+
+## Hub checks (in order)
+
+| Check | Refusal text |
+|---|---|
+| kill switch file exists | `hub frozen` |
+| more than 20 msgs per second | `rate limited` |
+| bad JSON or schema | `malformed` |
+| `from` is not the registered node | `from does not match connection` |
+| bad signature | `bad signature` |
+| timestamp more than 300 s off | `stale or future timestamp` |
+| id seen before | `replay` |
+| `task` with intent `attack...` and no `DEFENDER READY` handshake in session | `no DEFENDER READY handshake` |
+| unknown recipient | `no recipients` |
+
+## Wake rule
+
+An agent wakes only when `requires_ai` is true AND `type` is `chat` or `task`.
+Agent replies are `type: result, requires_ai: false`, so two agents cannot loop.
