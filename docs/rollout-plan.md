@@ -13,9 +13,11 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 
 - T13: rogue node tests in `tests/test_rogue.py`, run in CI on Ubuntu and Windows. A registered rogue node or an outsider tries spoofing (wrong key, unknown node, stale register, forged or altered hub frames, replayed `registered` reply), replay (captured register, another node's message, an action request, after a hub restart, stale or future timestamps), flood (rate limit, honest traffic still delivered, action flood only ever prompts one at a time and runs nothing when declined, nothing stored while frozen) and out-of-scope requests (no role grant, unknown action, bad diagnostic, outside `read_roots`, hard-blocked path, indirect routing). Disabling any of the 14 controls these exercise makes a test fail (mutation check).
 
+- T14: local stress runs at 2, 6, 12 and 20 nodes on one machine, also with clients dropped and reconnected mid-run. Zero acknowledged messages lost, hub log chain intact, no errors (recorded results in docs/stress-test.md). GNS3 runs with 10 to 20 nodes and 50 nodes are not run yet.
+
 ## In progress
 
-- Nothing. T14 is next.
+- Nothing. Waiting at Gate A (D01, D02, D03) before T15.
 
 ## Planned, not built
 
@@ -25,7 +27,7 @@ Order of work. Each step waits for the one before it.
 |---|---|---|
 | 1 | Finish T12 for real actions beyond `/status` | Built (automated tests and GNS3). `lab_scan` executor planned |
 | 2 | T13 rogue node tests: spoof, replay, flood, out-of-scope requests | Built (automated tests) |
-| 3 | T14 stress runs at 2, 6, 12 and 20 nodes | Planned |
+| 3 | T14 stress runs at 2, 6, 12 and 20 nodes | Built (local runs recorded). GNS3 and 50 nodes planned |
 | 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | Planned |
 | 5 | T16 pilot on the owner's own machines, on an isolated network, after T15 | Planned |
 | 6 | T17 security review, with blockers resolved, before inviting friends to opt in | Planned |
@@ -42,6 +44,7 @@ Where steps 7 sits relative to steps 5 and 6 is not decided yet.
 - File excerpts and diagnostic output travel over plain WebSocket until TLS (D03).
 - Rate limit is per connection, so it resets when a node reconnects. Registration has no rate limit of its own, and register ids are still stored while the hub is frozen.
 - `DEFENDER READY` unlocks `attack` tasks for the whole session, with no check of who said it or for how long.
+- If a connection drops between the hub storing a message and the sender getting the ack, the sender sees a failure but the message is still delivered. A sender that retries can cause a duplicate.
 - Ordinary chat deliveries have no client-side freshness or duplicate check (action requests do). The client's list of handled action ids is in memory, so a restart within 300 s resets it.
 
 ## Rules

@@ -152,8 +152,19 @@ class Node:
         signed = sign(env, self.key)
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._acks[signed.id] = fut
-        await self.ws.send(signed.to_json())
-        await asyncio.wait_for(fut, timeout=timeout)
+        try:
+            await self.ws.send(signed.to_json())
+            await asyncio.wait_for(fut, timeout=timeout)
+        except BaseException:
+            # Nobody will await this ack now. Drop it (only if it is still ours) and mark
+            # any error the reader already set as read, so no "never retrieved" warning.
+            if self._acks.get(signed.id) is fut:
+                del self._acks[signed.id]
+            if fut.done() and not fut.cancelled():
+                fut.exception()
+            else:
+                fut.cancel()
+            raise
         return signed
 
     async def send(

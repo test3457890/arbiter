@@ -12,7 +12,7 @@ Status of each item: **Handled** (code + test), **Partial**, or **Open**.
 | Repudiation | "I never sent that" | Partial | HMAC is shared with the hub, so the hub could forge. Ed25519 fixes this (D02) |
 | Info disclosure: sniffing | read lab traffic | Open | no TLS yet (D03). Isolated switch only |
 | Info disclosure: secrets in logs | password pasted in chat | Partial | regex redaction, will miss some formats |
-| DoS: flood | 10,000 msgs per second | Partial | 20 msgs per second per connection, 64 KB frame cap. Tests show the excess is refused and an honest node still gets through. The limit resets on reconnect and registration has no limit of its own. Load numbers come from T14 |
+| DoS: flood | 10,000 msgs per second | Partial | 20 msgs per second per connection, 64 KB frame cap. Tests show the excess is refused and an honest node still gets through. The limit resets on reconnect and registration has no limit of its own. T14 local runs up to 20 nodes lost no acked message (docs/stress-test.md) |
 | DoS: oversized message | 10 MB body | Handled | frame cap and 1500 char body limit |
 | Replay | resend an old signed message | Handled | id must be new (kept in SQLite, so also after a hub restart), timestamp within 300 s (tests/test_rogue.py) |
 | Elevation: out-of-scope action | agent asks to scan 8.8.8.8 | Handled in engine | `/status`, `read_file`, `run_readonly_diag` are gated on the receiving node by policy and approval (tests/test_actions.py). `lab_scan` has no client executor yet |

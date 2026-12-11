@@ -1,6 +1,6 @@
 # Stress test plan
 
-Tool: `tools/simulate_clients.py` (basic version exists now).
+Tool: `tools/simulate_clients.py`. It checks the pass criteria below itself and exits 1 on a failure. `--kill K` drops K clients mid-run and reconnects them a second later; `--json` prints one result line.
 
 ```powershell
 python tools/simulate_clients.py --nodes 6 --messages 50
@@ -41,6 +41,13 @@ that were not measured.
 | Date | Where | Nodes | Msgs | p50 ms | p95 ms | Lost | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-12-09 | 1 Windows 11 laptop, localhost, Python 3.14 | 6 | 180 | 26.5 | 36.5 | 0 | no chaos, 10 msg/s per node |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 2 | 100 | 12.9 | 21.9 | 0 | T14, no chaos, 50 msgs per node at 10 msg/s |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 6 | 300 | 42.6 | 60.2 | 0 | T14, no chaos |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 12 | 600 | 73.1 | 103.1 | 0 | T14, no chaos |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 20 | 1000 | 95.2 | 134.6 | 0 | T14, no chaos |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 6 | 281 of 300 | 44.6 | 57.6 | 0 | T14, 2 clients dropped and reconnected, 19 sends refused while down |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 12 | 568 of 600 | 65.3 | 103.0 | 0 | T14, 3 dropped, 32 refused |
+| 2026-12-11 | 1 Windows 11 PC, localhost, Python 3.12.10 | 20 | 955 of 1000 | 94.8 | 134.4 | 0 | T14, 5 dropped, 45 refused |
 
 ## Two-node GNS3 functional test
 
@@ -291,4 +298,72 @@ and the lab GNS3 server were stopped after the run.
 {"event": {"body_excerpt": "{\"target\": \"192.0.2.10\"}", "event": "routed", "from": "allowed-sender", "id": "abb73b75-9aef-4ac5-a1f6-5fe27163bd38", "intent": "action:lab_scan", "recipients": ["receiver"], "requires_ai": false, "session": "no-executor", "to": "receiver", "type": "task"}, "hash": "aecd8b0b736e5291e9869663f697971884a8d7672163f1b765d4c3ed38452348", "prev": "5f9d524857a58d6c0e7d45ed76f08c1c828a718a656c89f3588aaff015061f61", "seq": 32, "ts": "2026-12-11T22:07:20.033462Z"}
 {"event": {"body_excerpt": "denied: action 'lab_scan' is not available on this node", "event": "routed", "from": "receiver", "id": "0e8a7372-70bd-4654-b6ca-bd600f8e04d6", "intent": "action:lab_scan", "recipients": ["allowed-sender"], "requires_ai": false, "session": "no-executor", "to": "allowed-sender", "type": "result"}, "hash": "a98d48369b80107d6ee8786628437515ad3d5f777cc6c9bc5cca2a1e8307b6be", "prev": "aecd8b0b736e5291e9869663f697971884a8d7672163f1b765d4c3ed38452348", "seq": 33, "ts": "2026-12-11T22:07:20.096755Z"}
 {"event": {"event": "disconnect", "node": "allowed-sender"}, "hash": "5e5abff0de00168b228f7bab79b5881e87cb42a013f14664250c512fdeec9873", "prev": "a98d48369b80107d6ee8786628437515ad3d5f777cc6c9bc5cca2a1e8307b6be", "seq": 34, "ts": "2026-12-11T22:07:20.149090Z"}
+```
+
+## T14 local stress runs
+
+On 2026-12-11, all seven runs passed on one Windows 11 PC (Intel 64, Python
+3.12.10), with the hub and every client in one Python process on localhost.
+Command: `python tools/simulate_clients.py --nodes N --messages 50 --rate 10
+--kill K --seed 14 --json`.
+
+Pass means: every message the hub stored (from its own delivery table, so it
+includes any whose ack the sender never saw) reached exactly the node it was
+for; every ack a sender saw is in the store; the hub log hash chain verifies
+and runs from `hub_start` to `hub_stop` with one `routed` event per stored
+message; and no warning, error, unread task error, hub error frame or bad frame
+was seen by the hub or any client. With no dropped clients, every send must be
+acked.
+
+| Nodes | Dropped | Acked | Refused | Stored | Delivered | Lost | Wrong node | p50 ms | p95 ms | Max ms | CPU, one core | Peak RAM | SQLite |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 0 | 100 | 0 | 100 | 100 | 0 | 0 | 12.9 | 21.9 | 26.6 | 7.4% | 50.1 MB | 104 KB |
+| 6 | 0 | 300 | 0 | 300 | 300 | 0 | 0 | 42.6 | 60.2 | 65.0 | 25.7% | 51.5 MB | 244 KB |
+| 12 | 0 | 600 | 0 | 600 | 600 | 0 | 0 | 73.1 | 103.1 | 124.5 | 35.1% | 53.0 MB | 452 KB |
+| 20 | 0 | 1000 | 0 | 1000 | 1000 | 0 | 0 | 95.2 | 134.6 | 155.9 | 40.3% | 58.7 MB | 732 KB |
+| 6 | 2 | 281 | 19 | 281 | 281 | 0 | 0 | 44.6 | 57.6 | 938.3 | 25.9% | 51.7 MB | 232 KB |
+| 12 | 3 | 568 | 32 | 568 | 568 | 0 | 0 | 65.3 | 103.0 | 1087.3 | 33.5% | 53.4 MB | 428 KB |
+| 20 | 5 | 955 | 45 | 955 | 955 | 0 | 0 | 94.8 | 134.4 | 924.8 | 40.1% | 56.7 MB | 700 KB |
+
+What this shows and does not show:
+
+- No stored message was lost or delivered to the wrong node at any size,
+  including when clients dropped mid-run. Messages sent to a dropped client
+  waited in the hub's queue and arrived after it reconnected, which is why max
+  latency is about 1 s in the chaos runs (the reconnect delay).
+- Refused sends are the ones a dropped client tried while its connection was
+  closed. The sender sees an error and the hub never stored them.
+- In an earlier smoke run, the hub stored one message whose ack never reached
+  the sender because the connection dropped right after. It was delivered, but
+  the sender counted it as failed, so a sender that retries could deliver it
+  twice. None of the seven recorded runs hit this (stored not acked: 0). Not
+  handled yet.
+- Latency, CPU and memory are for the hub and all clients together in one
+  process and one event loop, so they rise with node count partly because the
+  clients compete with the hub. They are not hub-only numbers and say nothing
+  yet about separate machines.
+- Not run yet: 50 nodes, GNS3 with 10 to 20 nodes, hub restart mid-run,
+  malformed and oversized messages under load. Replay, spoof and flood are
+  covered by `tests/test_rogue.py` (T13), not under load.
+
+The tool was checked against broken hubs: one that silently skips a delivery,
+one that delivers to the wrong node, and one that leaves `routed` events out of
+its log. Each made the tool report FAIL. Codex (GPT) cross-checked the tool and
+its findings are fixed.
+
+The first chaos run found a client bug: a send on a connection that had just
+closed left its ack future registered, and `close()` then raised an error
+nobody read. `Node.send_envelope` now drops that future, and marks any error
+the reader already set on it as read (`tests/test_simulate.py`).
+
+### Raw results
+
+```jsonl
+{"nodes": 2, "msgs_per_node": 50, "rate": 10.0, "kill": 0, "elapsed_s": 6.13, "acked": 100, "refused": 0, "stored": 100, "stored_not_acked": 0, "delivered": 100, "lost": 0, "wrong_recipient": 0, "reconnects": 0, "p50_ms": 12.9, "p95_ms": 21.9, "max_ms": 26.6, "cpu_pct_one_core": 7.4, "peak_mem_mb": 50.1, "db_kb": 104.0, "store": {"messages": 102, "pending": 0}, "log_chain": "ok: ok, 106 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 6, "msgs_per_node": 50, "rate": 10.0, "kill": 0, "elapsed_s": 7.61, "acked": 300, "refused": 0, "stored": 300, "stored_not_acked": 0, "delivered": 300, "lost": 0, "wrong_recipient": 0, "reconnects": 0, "p50_ms": 42.6, "p95_ms": 60.2, "max_ms": 65.0, "cpu_pct_one_core": 25.7, "peak_mem_mb": 51.5, "db_kb": 244.0, "store": {"messages": 306, "pending": 0}, "log_chain": "ok: ok, 314 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 12, "msgs_per_node": 50, "rate": 10.0, "kill": 0, "elapsed_s": 9.26, "acked": 600, "refused": 0, "stored": 600, "stored_not_acked": 0, "delivered": 600, "lost": 0, "wrong_recipient": 0, "reconnects": 0, "p50_ms": 73.1, "p95_ms": 103.1, "max_ms": 124.5, "cpu_pct_one_core": 35.1, "peak_mem_mb": 53.0, "db_kb": 452.0, "store": {"messages": 612, "pending": 0}, "log_chain": "ok: ok, 626 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 20, "msgs_per_node": 50, "rate": 10.0, "kill": 0, "elapsed_s": 10.59, "acked": 1000, "refused": 0, "stored": 1000, "stored_not_acked": 0, "delivered": 1000, "lost": 0, "wrong_recipient": 0, "reconnects": 0, "p50_ms": 95.2, "p95_ms": 134.6, "max_ms": 155.9, "cpu_pct_one_core": 40.3, "peak_mem_mb": 58.7, "db_kb": 732.0, "store": {"messages": 1020, "pending": 0}, "log_chain": "ok: ok, 1042 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 6, "msgs_per_node": 50, "rate": 10.0, "kill": 2, "elapsed_s": 7.53, "acked": 281, "refused": 19, "stored": 281, "stored_not_acked": 0, "delivered": 281, "lost": 0, "wrong_recipient": 0, "reconnects": 2, "p50_ms": 44.6, "p95_ms": 57.6, "max_ms": 938.3, "cpu_pct_one_core": 25.9, "peak_mem_mb": 51.7, "db_kb": 232.0, "store": {"messages": 289, "pending": 0}, "log_chain": "ok: ok, 299 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 12, "msgs_per_node": 50, "rate": 10.0, "kill": 3, "elapsed_s": 8.86, "acked": 568, "refused": 32, "stored": 568, "stored_not_acked": 0, "delivered": 568, "lost": 0, "wrong_recipient": 0, "reconnects": 3, "p50_ms": 65.3, "p95_ms": 103.0, "max_ms": 1087.3, "cpu_pct_one_core": 33.5, "peak_mem_mb": 53.4, "db_kb": 428.0, "store": {"messages": 583, "pending": 0}, "log_chain": "ok: ok, 600 lines", "errors": [], "problems": [], "passed": true}
+{"nodes": 20, "msgs_per_node": 50, "rate": 10.0, "kill": 5, "elapsed_s": 10.21, "acked": 955, "refused": 45, "stored": 955, "stored_not_acked": 0, "delivered": 955, "lost": 0, "wrong_recipient": 0, "reconnects": 5, "p50_ms": 94.8, "p95_ms": 134.4, "max_ms": 924.8, "cpu_pct_one_core": 40.1, "peak_mem_mb": 56.7, "db_kb": 700.0, "store": {"messages": 980, "pending": 0}, "log_chain": "ok: ok, 1007 lines", "errors": [], "problems": [], "passed": true}
 ```

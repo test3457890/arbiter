@@ -4,7 +4,7 @@
 |---|---|---|
 | 0 | Scaffold, docs, schema, configs, policy engine, log chain, CI | Built |
 | 1 | Hub + client on localhost, signed messages, store, CLI chat, wake stub | Built |
-| 2 | Client policy and approval, rogue-node tests, stress runs | In progress. `/status` policy and approval [verified in GNS3](stress-test.md#two-node-gns3-status-approval-test). `read_file` and `run_readonly_diag` gated on the client, proven by automated tests and [verified in GNS3](stress-test.md#two-node-gns3-real-action-test-t12). Rogue-node tests (spoof, replay, flood, out of scope) built as automated tests. Stress runs planned. |
+| 2 | Client policy and approval, rogue-node tests, stress runs | In progress. `/status` policy and approval [verified in GNS3](stress-test.md#two-node-gns3-status-approval-test). `read_file` and `run_readonly_diag` gated on the client, proven by automated tests and [verified in GNS3](stress-test.md#two-node-gns3-real-action-test-t12). Rogue-node tests (spoof, replay, flood, out of scope) built as automated tests. [Local stress runs](stress-test.md#t14-local-stress-runs) at 2, 6, 12 and 20 nodes passed with no lost messages; GNS3 and 50-node runs planned. |
 | 3 | Compressor in the message path, rolling summary, usage meter, 3-place backups | Planned |
 | 4 | Ollama dispatcher (router, summarizer, second reviewer), 50-case test set | Planned |
 | 5 | Cloud AI adapters, purple-lab mode, StudyGOAT and Rescue Link pilots | Planned |

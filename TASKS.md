@@ -30,7 +30,9 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - DONE  Real-action cases verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-real-action-test-t12)
   - TODO  `lab_scan` client executor (planned, denied as not available until then).
 - DONE  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests). `tests/test_rogue.py`; disabling any of 14 hub and client controls makes a test fail.
-- TODO  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes
+- DONE  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes, on one machine (localhost), with and without dropped clients. [Results](docs/stress-test.md#t14-local-stress-runs)
+  - TODO  Stress run in GNS3 with 10 to 20 nodes, and at 50 nodes (planned, needs Brett's go-ahead for GNS3).
+  - TODO  Chaos under load: hub restart mid-run, malformed and oversized messages.
 
 ## Planned device rollout
 - TODO  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
