@@ -1,11 +1,10 @@
-"""Commands: keygen, add-node, remove-node, hub-key, hub-tls, hub, chat, send, agent,
-verify-log, kill, unkill and policy-check.
-"""
+"""Arbiter command-line entry points."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import os
 import ssl
 import sys
@@ -14,10 +13,19 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from arbiter.client.actions import Prepared
-from arbiter.client.approval import ask_async
+from arbiter.client.approval import ask_async, confirm_yes
+from arbiter.enroll import (
+    check_join_paths,
+    load_invite,
+    load_join_request,
+    safety_code,
+    secure_websocket_host,
+    write_invite,
+    write_join_request,
+)
 from arbiter.hub.auth import (
     HUB_IDENTITY_FILE,
     HUB_PUBLIC_FILE,
@@ -26,10 +34,17 @@ from arbiter.hub.auth import (
     load_node_key,
     load_or_create_hub_key,
     node_key_path,
+    validate_role,
 )
-from arbiter.keys import new_private_key, public_hex, write_private_key
+from arbiter.keys import (
+    new_private_key,
+    public_from_hex,
+    public_hex,
+    read_private_key,
+    write_private_key,
+)
 from arbiter.policy.engine import Decision
-from arbiter.protocol import ACTION_PREFIX, STATUS_PROBE, Envelope
+from arbiter.protocol import ACTION_PREFIX, STATUS_PROBE, Envelope, FrameError
 from arbiter.tls import (
     TLS_CERT_FILE,
     TLS_KEY_FILE,
@@ -167,6 +182,107 @@ def cmd_hub_key(args: argparse.Namespace) -> int:
     print(f"Hub public key: {public_hex(key)}")
     print(f"Copy {Path(args.data) / HUB_PUBLIC_FILE} to each node's data folder.")
     return 0
+
+
+def _enrollment_error(reason: str | Exception) -> int:
+    print(f"Error: {reason}", file=sys.stderr)
+    return 1
+
+
+def cmd_invite(args: argparse.Namespace) -> int:
+    data = Path(args.data)
+    out = args.out if args.out is not None else data / "invite.json"
+    try:
+        fingerprint = write_invite(data, args.hub_url, out)
+    except (OSError, ValueError, TypeError) as exc:
+        return _enrollment_error(exc)
+    print(f"Invite saved to {out}")
+    print(f"Hub TLS certificate SHA-256 fingerprint: {fingerprint}")
+    print(f"Hub safety code: {safety_code(fingerprint)}")
+    return 0
+
+
+def cmd_join(args: argparse.Namespace) -> int:
+    data = Path(args.data)
+    try:
+        invite = load_invite(args.invite)
+        check_join_paths(data, args.node, invite, replace_hub=args.replace_hub, force=args.force)
+        print(f"Hub URL: {invite['hub_url']}")
+        print(f"Hub safety code: {safety_code(invite['tls_fingerprint'])}")
+        if not args.yes and not confirm_yes("Compare with the code from the hub. Match? Type yes: "):
+            return _enrollment_error("join declined")
+        request, fingerprint = write_join_request(
+            data, args.node, invite, replace_hub=args.replace_hub, force=args.force,
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        return _enrollment_error(exc)
+    print(f"Join request saved to {request}")
+    print(f"Node key safety code: {safety_code(fingerprint)}")
+    print("Carry the request to the hub's data folder and substitute the node's role for ROLE.")
+    print(f"arbiter approve-join data/{request.name} --role ROLE")
+    return 0
+
+
+def cmd_approve_join(args: argparse.Namespace) -> int:
+    try:
+        request = load_join_request(args.file)
+        validate_role(args.role)
+        node = request["node"]
+        store = KeyStore(_keys_path(args))
+        if node in store.nodes and not args.replace:
+            raise ValueError("node already enrolled. Use --replace to replace its enrollment")
+        print(f"Node: {node}")
+        print(f"Role: {args.role}")
+        print(f"Node key safety code: {safety_code(request['key_fingerprint'])}")
+        if not args.yes and not confirm_yes("Compare with the code from the node. Match? Type yes: "):
+            return _enrollment_error("enrollment declined")
+        store.add(node, args.role, request["node_public"], replace=args.replace)
+    except (OSError, ValueError) as exc:
+        return _enrollment_error(exc)
+    print(f"Enrolled '{node}' as '{args.role}'. Restart the hub if it is running.")
+    return 0
+
+
+async def _check_connection(args: argparse.Namespace) -> int:
+    from arbiter.client.node import HubRefused, Node
+
+    data = Path(args.data)
+    try:
+        secure_websocket_host(args.url)
+        key_path = node_key_path(data, args.node)
+        key = read_private_key(key_path)
+        hub_public = public_from_hex((data / HUB_PUBLIC_FILE).read_text(encoding="ascii").strip())
+        ssl_context = client_ssl_context(data / TLS_CERT_FILE)
+    except FileNotFoundError:
+        return _enrollment_error("missing local node key or hub pins. Run arbiter join first")
+    except (OSError, ValueError) as exc:
+        return _enrollment_error(exc)
+
+    node = Node(args.node, key, args.url, hub_public=hub_public, ssl_context=ssl_context)
+    try:
+        async with asyncio.timeout(5):
+            await node.connect(timeout=5, check_only=True)
+    except ssl.SSLCertVerificationError:
+        return _enrollment_error("TLS pin mismatch or certificate is invalid for this URL")
+    except FrameError as exc:
+        return _enrollment_error(f"hub signing key or registration reply did not verify ({exc})")
+    except HubRefused as exc:
+        return _enrollment_error(_safe_text(str(exc)))
+    except TimeoutError:
+        return _enrollment_error("hub unreachable or registration timed out")
+    except (OSError, WebSocketException):
+        return _enrollment_error("hub unreachable or closed the connection during registration")
+    finally:
+        await node.close()
+
+    pinned, = ssl_context.get_ca_certs(binary_form=True)
+    fingerprint = hashlib.sha256(pinned).digest().hex(":")
+    print(f"OK. Hub TLS certificate SHA-256 fingerprint: {fingerprint}")
+    return 0
+
+
+def cmd_check_connection(args: argparse.Namespace) -> int:
+    return asyncio.run(_check_connection(args))
 
 
 def cmd_hub_tls(args: argparse.Namespace) -> int:
@@ -430,6 +546,31 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--name", action="append", required=True, help="DNS name or IP address for TLS")
     s.add_argument("--force", action="store_true", help="replace the existing certificate and key")
     s.set_defaults(func=cmd_hub_tls)
+
+    s = sub.add_parser("invite", help="write a public hub invite")
+    s.add_argument("--hub-url", required=True, help="wss:// URL for nodes to reach the hub")
+    s.add_argument("--out", type=Path, help="output file (default: invite.json in the data folder)")
+    s.set_defaults(func=cmd_invite)
+
+    s = sub.add_parser("join", help="pin the invited hub and create a local node key")
+    s.add_argument("node")
+    s.add_argument("--invite", required=True, type=Path)
+    s.add_argument("--force", action="store_true", help="replace an existing node private key")
+    s.add_argument("--replace-hub", action="store_true", help="replace existing hub pins")
+    s.add_argument("--yes", action="store_true", help="skip safety code confirmation (tests only)")
+    s.set_defaults(func=cmd_join)
+
+    s = sub.add_parser("approve-join", help="enroll a public key from a node join request")
+    s.add_argument("file", type=Path)
+    s.add_argument("--role", required=True)
+    s.add_argument("--replace", action="store_true", help="replace an existing enrollment")
+    s.add_argument("--yes", action="store_true", help="skip safety code confirmation (tests only)")
+    s.set_defaults(func=cmd_approve_join)
+
+    s = sub.add_parser("check-connection", help="check a node's pinned TLS connection to the hub")
+    s.add_argument("node")
+    s.add_argument("--url", default=DEFAULT_URL)
+    s.set_defaults(func=cmd_check_connection)
 
     s = sub.add_parser("hub", help="run the hub")
     s.add_argument("--host", default="127.0.0.1")

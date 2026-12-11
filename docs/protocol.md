@@ -16,6 +16,24 @@ its frames with its separate Ed25519 key.
 Plain WebSocket (`ws://`) is available only on loopback with `arbiter hub --no-tls`
 and an explicit `ws://` client URL.
 
+## Enrollment files
+
+Owners carry two version 1 JSON files between machines. Both contain a
+`version`, a UTC `created_at` timestamp, and a `signature`.
+
+| File | Other fields |
+|---|---|
+| `invite.json` | `hub_url` (wss), `hub_public` (Ed25519 hex), `tls_cert` (PEM), `tls_fingerprint` (SHA-256 of the certificate DER) |
+| `join-NODE.json` | `node`, `node_public` (Ed25519 hex), `key_fingerprint` (SHA-256 of the raw public key) |
+
+Fingerprints use colon-separated hex bytes. A safety code displays the first
+10 bytes (80 bits). The invite signature uses the hub TLS key and ECDSA with SHA-256,
+encoded in hex. The join request uses the node's Ed25519 signature in the
+`ed25519:HEX` format. Each signature covers sorted, compact UTF-8 JSON with
+the `signature` field omitted, prefixed with its ASCII context string and a
+NUL byte. The context strings are `Arbiter hub invite v1` and
+`Arbiter node join request v1`. The files contain public material only.
+
 ## Envelope (client to hub)
 
 ```json
@@ -91,6 +109,14 @@ with `ok: `, `denied: ` or `error: `. In chat, `/do ACTION JSON` sends a request
    queued messages. The client checks the hub signature, the recipient ID, and that
    the `ref` matches its current register ID. A captured reply from an earlier
    registration fails the reference check.
+
+The `check-connection` command sends one TLS register with
+`body: "check-connection"`. The hub replies with a signed `registered` frame
+whose `info` is `check-connection`, or a signed `error` frame if the hub refuses
+the check. The error is the same for an unknown node and a wrong node key, so
+the reply does not reveal which node ids are enrolled. The check leaves active
+sessions and queued messages in place, with or without TLS. A successful check
+adds a `connection_check` entry to the hub log; a refused one adds `refused`.
 
 ## Hub checks (in order)
 

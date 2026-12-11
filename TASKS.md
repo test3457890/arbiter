@@ -35,12 +35,12 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - TODO  Chaos under load: hub restart mid-run, malformed and oversized messages.
 
 ## Planned device rollout
-- DOING T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
+- DONE  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine. Proven by automated tests; not yet run in GNS3.
   - DONE  Per-node Ed25519 keys: each node signs with its own private key, the hub holds only public keys, hub frames signed with the hub's own key and addressed to one node. Proven by automated tests (`tests/test_keys.py`, `tests/test_auth.py`, `tests/test_cli.py`, updated hub and rogue tests).
   - DONE  TLS 1.3 with a pinned self-signed hub certificate, on by default; plain ws only on loopback. Proven by automated tests (`tests/test_tls.py`).
-  - TODO  Guided enrollment for a new machine.
+  - DONE  Guided enrollment: `invite`, `join`, `approve-join`, `check-connection`, with safety codes compared by a human on both sides. Proven by automated tests (`tests/test_enroll.py`).
   - TODO  Update the GNS3 lab harness to the new key files before the next GNS3 run.
-- TODO  T16 After T15 is complete, pilot on the owner's own machines first, on an isolated network.
+- BLOCKED T16 Pilot on the owner's own machines first, on an isolated network. Waiting for Brett to approve [the pilot plan](docs/owner-pilot.md) (Gate B).
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
 
 ## Planned use cases

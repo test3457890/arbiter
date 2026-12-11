@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -25,14 +28,14 @@ HUB_IDENTITY_FILE = "hub-identity.key"
 HUB_PUBLIC_FILE = "hub.pub"
 
 
-def _validate_node(node: str) -> None:
+def validate_node_id(node: str) -> None:
     if not NODE_RE.fullmatch(node) or node in RESERVED:
-        raise ValueError(f"bad node id '{node}' (lowercase letters, digits, dashes)")
+        raise ValueError(f"bad node id {node!r} (lowercase letters, digits, dashes)")
 
 
-def _validate_role(role: str) -> None:
+def validate_role(role: str) -> None:
     if not ROLE_RE.fullmatch(role):
-        raise ValueError(f"bad role '{role}'")
+        raise ValueError(f"bad role {role!r}")
 
 
 class KeyStore:
@@ -51,16 +54,39 @@ class KeyStore:
             for node, entry in nodes.items():
                 if set(entry) != {"public", "role"}:
                     raise ValueError(f"invalid public key enrollment for '{node}' in {self.path}")
-                _validate_node(node)
-                _validate_role(entry["role"])
+                validate_node_id(node)
+                validate_role(entry["role"])
                 public_from_hex(entry["public"])
             self.nodes = nodes
 
-    def _save(self, nodes: dict[str, dict[str, str]]) -> None:
+    @contextmanager
+    def _edit(self) -> Iterator[dict[str, dict[str, str]]]:
+        """Serialize local edits and reload after taking the lock."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"nodes": nodes}, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
+        lock = self.path.with_suffix(".lock")
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            raise ValueError(f"enrollment edit is active or was interrupted at {lock}") from None
+        try:
+            nodes = KeyStore(self.path).nodes
+            yield nodes
+            self._save(nodes)
+        finally:
+            lock.rmdir()
+
+    def _save(self, nodes: dict[str, dict[str, str]]) -> None:
+        tmp = None
+        try:
+            with NamedTemporaryFile(
+                dir=self.path.parent, mode="w", encoding="utf-8", delete=False,
+            ) as file:
+                tmp = Path(file.name)
+                json.dump({"nodes": nodes}, file, indent=2)
+            tmp.replace(self.path)
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
         self.nodes = nodes
         try:
             os.chmod(self.path, 0o600)  # no effect on Windows ACLs; best effort on Linux
@@ -68,16 +94,17 @@ class KeyStore:
             pass
 
     def add(self, node: str, role: str, public_hex: str, *, replace: bool = False) -> None:
-        _validate_node(node)
-        _validate_role(role)
+        validate_node_id(node)
+        validate_role(role)
         public_from_hex(public_hex)
         public_hex = public_hex.lower()
-        entry = self.nodes.get(node)
-        if entry is not None and not replace:
-            if entry["public"].lower() != public_hex:
-                raise ValueError("node already enrolled with a different key")
-            raise ValueError("node already enrolled")
-        self._save({**self.nodes, node: {"public": public_hex, "role": role}})
+        with self._edit() as nodes:
+            entry = nodes.get(node)
+            if entry is not None and not replace:
+                if entry["public"].lower() != public_hex:
+                    raise ValueError("node already enrolled with a different key")
+                raise ValueError("node already enrolled")
+            nodes[node] = {"public": public_hex, "role": role}
 
     def public(self, node: str) -> Ed25519PublicKey | None:
         entry = self.nodes.get(node)
@@ -91,11 +118,10 @@ class KeyStore:
         return sorted(self.nodes)
 
     def remove(self, node: str) -> None:
-        if node not in self.nodes:
-            raise ValueError(f"no enrollment for '{node}'")
-        nodes = self.nodes.copy()
-        del nodes[node]
-        self._save(nodes)
+        with self._edit() as nodes:
+            if node not in nodes:
+                raise ValueError(f"no enrollment for '{node}'")
+            del nodes[node]
 
 
 def load_or_create_hub_key(data_dir: str | Path) -> Ed25519PrivateKey:
@@ -118,7 +144,7 @@ def load_or_create_hub_key(data_dir: str | Path) -> Ed25519PrivateKey:
 
 
 def node_key_path(data_dir: str | Path, node: str) -> Path:
-    _validate_node(node)
+    validate_node_id(node)
     return Path(data_dir) / "node-keys" / f"{node}.key"
 
 
@@ -152,7 +178,7 @@ def load_hub_public(data_dir: str | Path) -> Ed25519PublicKey:
 def enroll_local(data_dir: str | Path, node: str, role: str) -> Ed25519PrivateKey:
     """For one-machine labs and tests only, since one folder holds both sides' keys."""
     path = node_key_path(data_dir, node)
-    _validate_role(role)
+    validate_role(role)
     store = KeyStore(Path(data_dir) / "keys.json")
     if node in store.nodes:
         raise ValueError("node already enrolled")

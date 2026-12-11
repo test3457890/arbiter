@@ -19,9 +19,11 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 
 - T15 part 2 (D03, approved 2026-12-11): TLS 1.3 by default. The hub makes a self-signed certificate; each node trusts only that pinned certificate and checks the hub's name. Plain WebSocket is refused for anything but loopback, by the CLI, the hub and the node. Proven by automated tests; disabling any of 9 TLS controls makes a test fail (mutation check). Not yet run in GNS3.
 
-## In progress
+- T15 part 3: guided enrollment. `invite` on the hub writes a public, signed invite; `join` on the new machine checks it, pins the hub, makes the node's own key and writes a signed join request; `approve-join` on the hub enrolls the key. A person compares a safety code on each side. `check-connection` tests TLS and registration without taking over a live session, and respects the kill switch. Proven by automated tests (`tests/test_enroll.py`); disabling any of 16 enrollment controls makes a test fail (mutation check). Not yet run in GNS3 or on a real machine.
 
-- T15 part 3: guided enrollment for a new machine.
+## Waiting for Brett
+
+- Gate B: approve the [owner pilot plan](owner-pilot.md) before T16 touches any real machine.
 - D01 license: Brett chose no license yet (2026-12-11). No LICENSE file is added.
 
 ## Planned, not built
@@ -33,8 +35,8 @@ Order of work. Each step waits for the one before it.
 | 1 | Finish T12 for real actions beyond `/status` | Built (automated tests and GNS3). `lab_scan` executor planned |
 | 2 | T13 rogue node tests: spoof, replay, flood, out-of-scope requests | Built (automated tests) |
 | 3 | T14 stress runs at 2, 6, 12 and 20 nodes | Built (local runs recorded). GNS3 and 50 nodes planned |
-| 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | In progress. Ed25519 keys and TLS built (automated tests). Enrollment planned |
-| 5 | T16 pilot on the owner's own machines, on an isolated network, after T15 | Planned |
+| 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | Built (automated tests). Not yet run in GNS3 |
+| 5 | T16 pilot on the owner's own machines, on an isolated network, after T15 | Planned. [Plan](owner-pilot.md) waiting for Brett's approval |
 | 6 | T17 security review, with blockers resolved, before inviting friends to opt in | Planned |
 | 7 | T18 StudyGOAT tutoring pilot, T19 two-PC Rescue Link pilot with local approval | Planned |
 
@@ -45,6 +47,7 @@ Where steps 7 sits relative to steps 5 and 6 is not decided yet.
 - Recipients trust the hub's signed frame and do not check the sender's own Ed25519 signature, so whoever holds the hub identity key could still hand a node a forged message (it would not verify in the hub's store).
 - Hub frames carry no timestamp and chat deliveries have no duplicate check. TLS now stops an outsider on the wire from capturing and replaying frames, but a hub (or anyone with the hub identity key) could resend an old frame.
 - The TLS certificate is self-signed and pinned by hand on each node: no revocation, one certificate per hub, and anyone who can write a node's pin files (or its `ARBITER_HUB_CERT` / `ARBITER_HUB_KEY` variables) can repoint it.
+- Enrollment: invites do not expire and a join request is not tied to one hub; the person comparing safety codes is the real check. `join --force` replaces a node key with no backup. If an enrollment edit crashes, `data/keys.lock` stays behind and must be removed by hand. Any enrolled node can add `connection_check` entries to the hub log without a rate limit.
 - `remove-node` takes effect at the next hub restart; a removed node that is already connected stays connected until then.
 - Node private keys and the hub identity key are plain hex files, protected only by file permissions. Changing enrollment needs a hub restart. There is no key revocation list beyond `remove-node`.
 - Policy and approval cover `/status`, `read_file` and `run_readonly_diag`. `lab_scan` has no client executor yet.

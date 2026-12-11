@@ -33,11 +33,22 @@ def render_prompt(
 def _confirmation_steps(
     action: str, decision: Decision,
 ) -> Iterator[tuple[str, Callable[[str], bool]]]:
-    yield "Approve? type yes: ", lambda answer: answer.strip().lower() == "yes"
+    yield "Approve? type yes: ", _said_yes
     if decision.needs_second_confirm:
         yield f"Confirm again, type the action name ({action}): ", lambda answer: (
             answer.strip() == action
         )
+
+
+def _said_yes(answer: str) -> bool:
+    return answer.strip().lower() == "yes"
+
+
+def confirm_yes(question: str) -> bool:
+    try:
+        return _said_yes(input(question))
+    except (EOFError, KeyboardInterrupt):
+        return False
 
 
 def ask(

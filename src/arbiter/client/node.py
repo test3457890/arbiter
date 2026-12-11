@@ -22,6 +22,7 @@ from websockets.uri import parse_uri
 from arbiter.client.actions import ActionGate
 from arbiter.client.status_probe import StatusProbe
 from arbiter.protocol import (
+    CONNECTION_CHECK,
     MAX_FRAME_BYTES,
     STATUS_PROBE,
     Envelope,
@@ -39,7 +40,7 @@ _SUPPORTS_PROXY = "proxy" in inspect.signature(connect).parameters
 
 
 class HubRefused(Exception):
-    """The hub refused a message. str(exc) is the hub's reason."""
+    """The hub refused a request. str(exc) is the hub's reason."""
 
 
 class Node:
@@ -66,7 +67,7 @@ class Node:
         self.errors: list[str] = []  # hub errors with no matching pending send
         self.bad_frames = 0
 
-    async def connect(self, timeout: float = 10) -> None:
+    async def connect(self, timeout: float = 10, *, check_only: bool = False) -> None:
         uri = parse_uri(self.url)
         options: dict[str, Any] = {"ssl": self.ssl_context, "max_size": MAX_FRAME_BYTES}
         if uri.secure:
@@ -80,17 +81,32 @@ class Node:
             options["host"] = uri.host
             if _SUPPORTS_PROXY:
                 options["proxy"] = None
+        if check_only:
+            options.update(open_timeout=timeout, close_timeout=1, ping_interval=None)
         self.ws = await connect(self.url, **options)
-        reg = new_envelope(from_=self.id, to="hub", type="status", intent="register")
+        if self.ssl_context is not None and uri.secure:
+            transport_tls = self.ws.transport.get_extra_info("ssl_object")
+            pinned, = self.ssl_context.get_ca_certs(binary_form=True)
+            if transport_tls is None or transport_tls.getpeercert(binary_form=True) != pinned:
+                await self.ws.close()
+                raise ssl.SSLCertVerificationError("hub presented a different certificate")
+        reg = new_envelope(
+            from_=self.id, to="hub", type="status", intent="register",
+            body=CONNECTION_CHECK if check_only else "",
+        )
         reg = sign(reg, self.private_key)
         await self.ws.send(reg.to_json())
         raw = await asyncio.wait_for(self.ws.recv(), timeout=timeout)
         frame = open_frame(raw, self.hub_public, self.id)
-        if frame["kind"] != "registered":
-            raise HubRefused(frame.get("info") or "register failed")
-        if frame.get("ref") != reg.id:
-            # a replayed "registered" frame from an earlier session
+        registered = frame.get("kind") == "registered"
+        if (registered or check_only) and frame.get("ref") != reg.id:
             raise HubRefused("hub reply does not match this register")
+        if not registered:
+            raise HubRefused(frame.get("info") or "register failed")
+        if check_only:
+            if frame.get("info") != CONNECTION_CHECK:
+                raise HubRefused("hub needs an update to support check-connection")
+            return
         self._reader = asyncio.create_task(self._read_loop())
 
     async def close(self) -> None:

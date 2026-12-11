@@ -23,7 +23,15 @@ from arbiter.hub.auth import KeyStore, load_or_create_hub_key
 from arbiter.hub.store import Store
 from arbiter.keys import public_hex
 from arbiter.log.chain import ChainLog
-from arbiter.protocol import MAX_FRAME_BYTES, Envelope, make_frame, parse, parse_ts, verify
+from arbiter.protocol import (
+    CONNECTION_CHECK,
+    MAX_FRAME_BYTES,
+    Envelope,
+    make_frame,
+    parse,
+    parse_ts,
+    verify,
+)
 from arbiter.tls import is_loopback
 
 TS_WINDOW_S = 300
@@ -163,21 +171,38 @@ class Hub:
             self._refuse("bad or missing register", None)
             await ws.close(4000, "register first")
             return None
+        is_register = env.type == "status" and env.intent == "register"
+        check_only = is_register and env.to == "hub" and env.body == CONNECTION_CHECK
         key = self.keys.public(env.from_)
         if key is None or not verify(env, key):
             self._refuse("register: unknown node or bad signature", None, env)
+            if check_only:
+                # One reply for both cases, so a caller cannot list enrolled node ids.
+                await self._send_error(ws, env.from_, env.id, "node not enrolled or wrong node key")
             await ws.close(4001, "auth failed")
             return None
-        if env.type != "status" or env.intent != "register":
+        if not is_register:
             self._refuse("first message was not register", env.from_, env)
             await ws.close(4000, "register first")
             return None
         problem = self._check_fresh(env)
         if problem:
             self._refuse(f"register: {problem}", env.from_, env)
+            if check_only:
+                await self._send_error(ws, env.from_, env.id, problem)
             await ws.close(4001, problem)
             return None
+        if check_only and self._frozen():
+            self._refuse("hub frozen", env.from_, env)
+            await self._send_error(ws, env.from_, env.id, "hub frozen (kill switch)")
+            return None
         self.store.save(env, [])  # records the id so the register cannot be replayed
+        if check_only:
+            await ws.send(make_frame(
+                "registered", self._private_key, node=env.from_, ref=env.id, info=CONNECTION_CHECK,
+            ))
+            self.log.append({"event": "connection_check", "node": env.from_})
+            return None
         old = self.conns.get(env.from_)
         if old is not None:
             await old.close(4002, "replaced by a newer connection")

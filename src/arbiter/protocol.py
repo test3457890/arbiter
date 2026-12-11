@@ -23,6 +23,7 @@ MAX_BODY = 1500
 MAX_FRAME_BYTES = 64 * 1024
 SIG_PREFIX = keys.SIG_PREFIX
 STATUS_PROBE = "status_probe"
+CONNECTION_CHECK = "check-connection"
 ACTION_PREFIX = "action:"
 
 MessageType = Literal[

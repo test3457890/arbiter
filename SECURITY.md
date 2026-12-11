@@ -26,6 +26,20 @@ do not control.
   permissions protect the key and prevent unauthorized changes to the pin.
 - An explicit `--no-tls` hub and `ws://` node URL allow plaintext on loopback only.
 
+## Enrollment safety codes
+
+Compare each displayed code with the one printed directly by the machine that
+created the invite or join request. This comparison, done by a person, is what
+catches a file swapped in transit. The signatures alone do not: an invite is
+signed by the key of the certificate it carries, and a join request by the key
+it carries, so an attacker who replaces the whole file can re-sign it. The
+signatures only show that the file was not edited after it was made.
+The codes are the first 10 bytes (80 bits) of the SHA-256 fingerprint, so
+making a different certificate or key with the same code is not practical.
+Invites do not expire, and a join request is not tied to one hub.
+A compromised hub or node can generate its own files and codes or
+change its local keys and pins. Keep every private key on its originating machine.
+
 ## Known gaps (Phase 1)
 
 - **Certificate replacement is manual.** Each node has one hub certificate and

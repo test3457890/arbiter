@@ -19,8 +19,8 @@ pytest
 ```
 
 Create the hub signing identity and TLS certificate, then generate each node's
-private key locally. The commands below use one machine for a lab. On separate
-machines, run `hub-key` and `hub-tls` on the hub and `keygen` on each node.
+private key locally. The commands below use one machine for a lab. For separate
+machines, follow [Add a new machine](#add-a-new-machine).
 
 ```powershell
 arbiter hub-key
@@ -80,6 +80,58 @@ required names and `--force`, restart the hub, and distribute the new pin.
 For a plaintext loopback comparison, run `arbiter hub --no-tls` and pass
 `--url ws://127.0.0.1:8765` to each node.
 
+## Add a new machine
+
+Use a DNS name or IP address the new machine can reach. This example uses
+`hub.lab` and adds `node-c` with the `defender` role.
+
+1. On the hub, create its TLS certificate and signing identity once. If the hub
+   already has both, use an address covered by its certificate.
+
+   ```powershell
+   arbiter hub-tls --name hub.lab
+   arbiter hub-key
+   ```
+
+2. On the hub, create an invite. Carry `data/invite.json` to the node by USB or
+   copy and paste. Keep the safety code printed by the hub for comparison on
+   the node. If the output file already exists, use a fresh `--out FILE`.
+
+   ```powershell
+   arbiter invite --hub-url wss://hub.lab:8765
+   ```
+
+3. On the node, run `join`. Check the displayed URL and compare its hub safety
+   code with the one printed on the hub. Type `yes` if they match. Carry
+   `data/join-node-c.json` back to the hub. Keep the node key safety code for
+   the next step. The node creates and keeps its private key locally.
+
+   ```powershell
+   arbiter join node-c --invite data/invite.json
+   ```
+
+4. On the hub, approve the join request. Check the node ID and role and compare
+   the displayed code with the one printed on the node. Type `yes` if they
+   match. Restart the hub so it reads the new enrollment. Bind the hub to the
+   lab interface IP with `arbiter hub --host LAB_IP`.
+
+   ```powershell
+   arbiter approve-join data/join-node-c.json --role defender
+   ```
+
+5. On the node, check the connection. An `OK` result includes the hub certificate
+   fingerprint. Use the same URL for `chat` or `send`. If you omit `--url`, the
+   connection check uses `wss://127.0.0.1:8765`.
+
+   ```powershell
+   arbiter check-connection node-c --url wss://hub.lab:8765
+   ```
+
+Compare the codes directly with the other machine's output or over a trusted
+channel. The `--yes` option on `join` and `approve-join` skips the confirmation
+prompt and is for automated tests only. If you use a custom data folder, pass
+`--data FOLDER` before the subcommand on that machine.
+
 ## Commands
 
 | Command | What it does |
@@ -89,6 +141,10 @@ For a plaintext loopback comparison, run `arbiter hub --no-tls` and pass
 | `arbiter remove-node NODE` | remove a node enrollment from the hub |
 | `arbiter hub-key` | create the hub identity if needed and print its public key |
 | `arbiter hub-tls --name NAME [--name NAME ...] [--force]` | create the TLS key and certificate and print the fingerprint |
+| `arbiter invite --hub-url URL [--out FILE]` | write a public hub invite and print its safety code |
+| `arbiter join NODE --invite FILE [--replace-hub] [--force]` | pin the hub and create a node key and join request |
+| `arbiter approve-join FILE --role ROLE [--replace]` | enroll the node public key after checking its safety code |
+| `arbiter check-connection NODE [--url URL]` | check TLS and registration with the locally pinned hub |
 | `arbiter hub [--host HOST] [--port PORT] [--no-tls]` | run the TLS hub, with a plain WebSocket option on loopback only |
 | `arbiter chat NODE --to PEER` | interactive chat |
 | `arbiter send NODE --to PEER "text"` | send one message and exit |
