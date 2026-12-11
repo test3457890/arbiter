@@ -103,3 +103,34 @@ On the first attempt, the receiver stalled at `Loading essential drivers`
 before the test harness started. Both VMs were restored, configured with one
 vCPU and two SATA ports, and snapshotted before the successful retry. Both were
 stopped after verification. The cause of the initial stall remains undetermined.
+
+## Two-node GNS3 status approval test
+
+On 2026-12-11, all three `/status` approval cases passed on commit `1daf374`
+in the same GNS3 2.2.56.1 project used for T11. The hub and receiving client
+ran on `192.0.2.10`, and the sender ran on `192.0.2.11`. The two snapshotted
+VMs shared one direct link with no internet uplink. Both guests reported no
+IPv4 or IPv6 default route.
+
+The receiver's local config set `status_probe` to `risk: low`. Its policy
+allowed the `operator` role during the test window and denied the `guest`
+role. The test harness supplied `no` and `yes` through the receiving chat's
+local approval prompt.
+
+| Case | Local prompt | Sender reply | Receiver audit |
+|---|---|---|---|
+| Policy denies `guest` | Skipped | `denied: role 'guest' may not use 'status_probe'` | `action_denied` |
+| Policy allows `operator`, local approval declined | Prompted once, answered `no` | `denied: local operator declined approval` | `action_denied` |
+| Policy allows `operator`, local approval granted | Prompted once, answered `yes` | `ready` | No denial entry |
+
+The harness matched each receiver denial to the corresponding routed request
+in the hub log, including its ID, sender, recipient, and session.
+
+| Session | Hub request ID | Receiver audit check |
+|---|---|---|
+| `policy-deny` | `d594626f-1af4-4662-a4da-ff49d7924753` | Matched the policy denial |
+| `approval-decline` | `df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0` | Matched the operator decline |
+| `approval-accept` | `0091e22d-786d-4308-b9d2-9d5c90646335` | Checked that the ID had no denial entry |
+
+`arbiter verify-log` printed `OK: ok, 2 lines` for the receiver audit log and
+`OK: ok, 14 lines` for the hub log. Both VMs were stopped after verification.
