@@ -104,9 +104,10 @@ def test_hard_blocked_paths(lab, path):
 
 
 def test_similar_path_not_blocked():
+    # Forward slashes: read_roots treats a backslash as a separator only on Windows.
     eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["C:/WindowsApps", "C:/Users/brett"]}, ACTIONS)
-    assert eng.check("defender", "read_file", paths=[r"C:\WindowsApps\x.txt"], now=NOW).allowed
-    assert eng.check("defender", "read_file", paths=[r"C:\Users\brett\notes.txt"], now=NOW).allowed
+    assert eng.check("defender", "read_file", paths=["C:/WindowsApps/x.txt"], now=NOW).allowed
+    assert eng.check("defender", "read_file", paths=["C:/Users/brett/notes.txt"], now=NOW).allowed
 
 
 def test_read_file_denied_without_read_roots(lab):
