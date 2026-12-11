@@ -137,18 +137,48 @@ receiver logs. It matched the two denials by ID, sender, recipient, and session.
 The following event payloads came from the original JSONL logs, recovered by
 replaying the filesystem journal on a copy of the stopped receiver's disk.
 For each denial, the hub's `routed` event is followed by the receiver's
-`action_denied` event.
+`action_denied` event. The last event is the hub's `routed` record for the
+approved request.
 
 ```jsonl
 {"body_excerpt":"","event":"routed","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"policy-deny","to":"receiver","type":"status"}
 {"action":"status_probe","event":"action_denied","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","reason":"role 'guest' may not use 'status_probe'","session":"policy-deny","to":"receiver"}
 {"body_excerpt":"","event":"routed","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"approval-decline","to":"receiver","type":"status"}
 {"action":"status_probe","event":"action_denied","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","reason":"local operator declined approval","session":"approval-decline","to":"receiver"}
+{"body_excerpt":"","event":"routed","from":"allowed-sender","id":"0091e22d-786d-4308-b9d2-9d5c90646335","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"approval-accept","to":"receiver","type":"status"}
 ```
 
 During the run, the receiver's serial capture recorded `arbiter verify-log`
 outputs of `OK: ok, 2 lines` for the receiver audit log and `OK: ok, 14 lines`
 for the hub log. After both VMs stopped, `arbiter verify-log` returned
 `OK: ok, 2 lines` for the recovered receiver audit log and `OK: ok, 16 lines`
-for the recovered hub log. The final two hub entries were the receiver's
-disconnect and the hub shutdown.
+for the recovered hub log. Rechecking a copy of records 1–14 from the recovered
+hub log returned `OK: ok, 14 lines`.
+
+### Hub log sequence
+
+These are the first 14 entries in the recovered hub log, in sequence order.
+
+| Sequence | Event | Detail |
+|---|---|---|
+| 1 | `hub_start` | Hub started |
+| 2 | `register` | `receiver` as `station` |
+| 3 | `register` | `denied-sender` as `guest` |
+| 4 | `routed` | `policy-deny` request |
+| 5 | `routed` | `policy-deny` reply `denied: role 'guest' may not use 'status_probe'` |
+| 6 | `disconnect` | `denied-sender` |
+| 7 | `register` | `allowed-sender` as `operator` |
+| 8 | `routed` | `approval-decline` request |
+| 9 | `routed` | `approval-decline` reply `denied: local operator declined approval` |
+| 10 | `disconnect` | `allowed-sender` |
+| 11 | `register` | `allowed-sender` as `operator` |
+| 12 | `routed` | `approval-accept` request |
+| 13 | `routed` | `approval-accept` reply `ready` |
+| 14 | `disconnect` | `allowed-sender` |
+
+The receiver disconnect and hub shutdown added these two records.
+
+```jsonl
+{"event": {"event": "disconnect", "node": "receiver"}, "hash": "50afa2714a3a27cbaf5aa4e848bf98677936b69004c3c1b43b30ef4af9c22997", "prev": "a4849863c60b53048a2e8df0273a8721be0663878da1b23eaf15acbf1f45b29e", "seq": 15, "ts": "2026-12-11T20:54:25.549041Z"}
+{"event": {"event": "hub_stop"}, "hash": "6db3c7ecd06f4cc4f914421920eb234d12b50845f1f3ca2d6ddaf0f0380a61a7", "prev": "50afa2714a3a27cbaf5aa4e848bf98677936b69004c3c1b43b30ef4af9c22997", "seq": 16, "ts": "2026-12-11T20:54:25.762306Z"}
+```
