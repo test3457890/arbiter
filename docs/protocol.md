@@ -39,6 +39,13 @@ Code: `src/arbiter/protocol.py`.
 `hub_sig` is signed with the receiving node's own key, so each client can check
 that a frame came from the hub.
 
+For `status/status_probe` deliveries, the hub adds `sender_role` from its node
+registry before signing the frame. A client started with `--respond-status`
+checks that role against its local policy and replies with `result/status_probe`
+linked to the request by `reply_to`. It accepts direct requests and uses no
+request body or attachments. Denials are recorded in the receiver's hash-chained
+audit log before it replies.
+
 ## Session start
 
 1. Client sends `type: status, intent: register, to: hub`, signed.

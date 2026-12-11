@@ -102,8 +102,11 @@ class Hub:
         key = self.keys.key(node)
         if ws is None or key is None:
             return
+        sender_role = self.keys.role(env.from_) if env.is_status_probe else None
         try:
-            await ws.send(make_frame("deliver", key, ref=env.id, envelope=env))
+            await ws.send(make_frame(
+                "deliver", key, ref=env.id, envelope=env, sender_role=sender_role,
+            ))
             self.store.mark_delivered(env.id, node)
         except ConnectionClosed:
             pass  # stays pending, delivered on reconnect
@@ -204,6 +207,11 @@ class Hub:
         if not recipients:
             self._refuse("no recipients", node, env)
             await self._send_error(ws, key, env.id, "no recipients")
+            return
+        if env.is_status_probe and recipients != [env.to]:
+            reason = "status probe requires a direct recipient"
+            self._refuse(reason, node, env)
+            await self._send_error(ws, key, env.id, reason)
             return
 
         self.store.save(env, recipients)

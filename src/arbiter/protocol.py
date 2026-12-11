@@ -21,6 +21,7 @@ TO_RE = r"^([a-z0-9][a-z0-9-]{0,62}|role:[a-z0-9-]{1,32}|broadcast)$"
 MAX_BODY = 1500
 MAX_FRAME_BYTES = 64 * 1024
 SIG_PREFIX = "hmac-sha256:"
+STATUS_PROBE = "status_probe"
 
 MessageType = Literal[
     "chat", "task", "result", "status", "handshake", "approval_request", "approval", "error"
@@ -95,6 +96,10 @@ class Envelope(BaseModel):
     def to_json(self) -> str:
         return self.model_dump_json(by_alias=True)
 
+    @property
+    def is_status_probe(self) -> bool:
+        return self.type == "status" and self.intent == STATUS_PROBE
+
 
 def canonical(data: dict[str, Any]) -> bytes:
     """Stable bytes for signing: sorted keys, no spaces, UTF-8."""
@@ -144,6 +149,7 @@ def make_frame(
     ref: str | None = None,
     info: str = "",
     envelope: Envelope | None = None,
+    sender_role: str | None = None,
 ) -> str:
     frame: dict[str, Any] = {
         "kind": kind,
@@ -151,6 +157,8 @@ def make_frame(
         "info": info,
         "envelope": envelope.to_dict() if envelope else None,
     }
+    if sender_role is not None:
+        frame["sender_role"] = sender_role
     frame["hub_sig"] = _mac(key, canonical(frame))
     return json.dumps(frame, ensure_ascii=False)
 

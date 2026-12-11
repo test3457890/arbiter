@@ -22,7 +22,8 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - TODO  D02 Ed25519 per-node keys instead of shared HMAC secrets (before real hardware).
 - TODO  D03 TLS for lab traffic (before real hardware).
 
-## Phase 2 (Week 2, not started)
+## Phase 2 (Week 2, in progress)
+- DONE  Status probe checks client policy and writes denials to a hash-chained audit log
 - TODO  T12 Policy enforced end to end on the client, approval prompts
 - TODO  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests)
 - TODO  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes

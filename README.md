@@ -60,7 +60,20 @@ In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do
 | `arbiter policy-check ROLE ACTION --target X` | ask the policy engine |
 | `arbiter kill` / `arbiter unkill` | freeze or unfreeze the hub |
 
-Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/quit`.
+Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/status`, `/quit`.
+
+### Policy-checked status probe
+
+Start the receiving chat with `arbiter chat node-b --to node-a --respond-status`.
+From `node-a`'s chat, send `/status` to `node-b`. The reply is `ready` when the
+receiver's local scope authorizes the sender's registered role for `status_probe`
+during the current time window. The example scope denies every request.
+
+To allow a probe, set the authorizer and time window in the receiver's local
+`config/scope.yaml` and add `status_probe` to the sender's role. The action uses
+`risk: none` in `config/actions.example.yaml`. The receiver refuses probes that
+require approval and records denials in the audit log path printed on startup.
+Run `arbiter verify-log PATH` to check that log's hash chain.
 
 ## Rules
 

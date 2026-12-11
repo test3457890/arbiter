@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from websockets.asyncio.client import connect
@@ -10,11 +11,14 @@ from websockets.exceptions import ConnectionClosedError
 
 from arbiter.agents.base import AgentAdapter, EchoStubAgent
 from arbiter.agents.runner import AgentRunner
+from arbiter.client import status_probe
 from arbiter.client.node import HubRefused, Node
+from arbiter.client.status_probe import StatusProbe
 from arbiter.hub.auth import KeyStore
 from arbiter.hub.server import Hub
-from arbiter.log.chain import verify_chain
-from arbiter.protocol import Envelope, new_envelope, sign
+from arbiter.log.chain import ChainLog, verify_chain
+from arbiter.policy.engine import PolicyEngine
+from arbiter.protocol import STATUS_PROBE, Envelope, new_envelope, sign
 
 
 def run(coro):
@@ -62,6 +66,60 @@ def test_two_clients_chat_and_ack(tmp_path):
             assert got.id == sent.id and got.body == "DEFENDER READY?" and got.from_ == "node-a"
         await lab.hub.stop()
         assert verify_chain(tmp_path / "hub.log.jsonl")[0]
+    run(go())
+
+
+def test_status_probe_policy_denial_never_runs_and_is_audited(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        audit_path = tmp_path / "status-probe.log.jsonl"
+        now = datetime.now(UTC)
+        policy = PolicyEngine({
+            "authorized_by": "test operator",
+            "window": {"start": now - timedelta(hours=1), "end": now + timedelta(hours=1)},
+            "roles": {"defender": [STATUS_PROBE]},
+        }, {"actions": {STATUS_PROBE: {"category": "diag", "risk": "none"}}})
+        denied_inbox, allowed_inbox = [], []
+        await lab.hub.start()
+        try:
+            responder = Node(
+                "node-c", lab.keys["node-c"], lab.url,
+                status_probe=StatusProbe(policy, ChainLog(audit_path)),
+            )
+            with patch.object(
+                status_probe, "_probe_status", wraps=status_probe._probe_status,
+            ) as probe:
+                async with (
+                    responder,
+                    lab.node("node-b", denied_inbox) as denied_sender,
+                    lab.node("node-a", allowed_inbox) as allowed_sender,
+                ):
+                    with pytest.raises(HubRefused, match="requires a direct recipient"):
+                        await allowed_sender.send("broadcast", type="status", intent=STATUS_PROBE)
+
+                    denied = await denied_sender.send(
+                        "node-c", "defender", type="status", intent=STATUS_PROBE,
+                    )
+                    await settle(lambda: len(denied_inbox) == 1)
+                    reason = "role 'attacker' may not use 'status_probe'"
+                    assert denied_inbox[0].reply_to == denied.id
+                    assert denied_inbox[0].body == f"denied: {reason}"
+                    probe.assert_not_called()
+                    assert verify_chain(audit_path)[0]
+                    records = audit_path.read_text(encoding="utf-8").splitlines()
+                    assert [json.loads(line)["event"] for line in records] == [{
+                        "event": "action_denied", "action": STATUS_PROBE, "id": denied.id,
+                        "from": "node-b", "to": "node-c", "session": "default", "reason": reason,
+                    }]
+
+                    allowed = await allowed_sender.send("node-c", type="status", intent=STATUS_PROBE)
+                    await settle(lambda: len(allowed_inbox) == 1)
+                    assert allowed_inbox[0].reply_to == allowed.id
+                    assert allowed_inbox[0].body == "ready"
+                    probe.assert_called_once_with()
+        finally:
+            await lab.hub.stop()
+
     run(go())
 
 

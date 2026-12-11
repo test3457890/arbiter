@@ -6,6 +6,12 @@
 # needs_target: true means the target must be inside scope.yaml targets
 
 actions:
+  status_probe:
+    category: diag
+    risk: none
+    needs_target: false
+    description: "Reply with a fixed readiness message."
+
   send_message:
     category: comms
     risk: none

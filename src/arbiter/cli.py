@@ -7,11 +7,12 @@ import asyncio
 import ipaddress
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 from websockets.exceptions import ConnectionClosed
 
 from arbiter.hub.auth import KeyStore, load_node_key
-from arbiter.protocol import Envelope
+from arbiter.protocol import STATUS_PROBE, Envelope
 
 DEFAULT_URL = "ws://127.0.0.1:8765"
 
@@ -61,10 +62,22 @@ async def _chat(args: argparse.Namespace) -> None:
     from arbiter.client.node import HubRefused, Node
 
     key = load_node_key(args.node, _keys_path(args))
-    node = Node(args.node, key, args.url, on_message=_print_env)
+    status_probe = None
+    if args.respond_status:
+        from arbiter.client.status_probe import StatusProbe
+        from arbiter.log.chain import ChainLog
+        from arbiter.policy.engine import PolicyEngine
+
+        policy = PolicyEngine.from_files(args.scope, args.actions)
+        audit_path = Path(args.data) / f"status-probe-{uuid4().hex}.log.jsonl"
+        status_probe = StatusProbe(policy, ChainLog(audit_path))
+        print(f"Status probe audit: {audit_path}")
+
+    node = Node(args.node, key, args.url, on_message=_print_env, status_probe=status_probe)
     await node.connect()
     to = args.to
-    print(f"Connected as {args.node}. Sending to {to}. /to NODE  /ai TEXT  /hs TEXT  /quit")
+    print(f"Connected as {args.node}. Sending to {to}.")
+    print("/to NODE  /ai TEXT  /hs TEXT  /status  /quit")
     try:
         while True:
             line = await asyncio.to_thread(sys.stdin.readline)
@@ -84,6 +97,8 @@ async def _chat(args: argparse.Namespace) -> None:
                 line, kw = line[4:], {"requires_ai": True}
             elif line.startswith("/hs "):
                 line, kw = line[4:], {"type": "handshake", "intent": "handshake"}
+            elif line == "/status":
+                line, kw = "", {"type": "status", "intent": STATUS_PROBE}
             try:
                 await node.send(to, line, session=args.session, **kw)
             except HubRefused as exc:
@@ -224,6 +239,10 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument("--ai", action="store_true", help="set requires_ai (wakes agents)")
             s.add_argument("--type", default="chat")
             s.add_argument("--intent", default="say")
+        else:
+            s.add_argument("--respond-status", action="store_true", help="enable local status probes")
+            s.add_argument("--scope", default=_default_cfg("scope"))
+            s.add_argument("--actions", default=_default_cfg("actions"))
         s.set_defaults(func=func)
 
     s = sub.add_parser("agent", help="run the wake-on-message stub agent")
