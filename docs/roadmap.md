@@ -17,6 +17,7 @@
 4. Pilot on the owner's machines first, on an isolated switch or VLAN, once the [device rollout prerequisites](#device-rollout) are met.
 
 ## Device rollout
+Full plan with built and not-built status: [rollout plan](rollout-plan.md).
 
 Before connecting real hardware, complete T15 in [TASKS.md](../TASKS.md).
 That covers per-node Ed25519 keys, TLS, and guided enrollment. Each node keeps
