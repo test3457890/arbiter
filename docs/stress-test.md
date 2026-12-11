@@ -134,19 +134,9 @@ receiver logs. It matched the two denials by ID, sender, recipient, and session.
 | `approval-decline` | `df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0` | Matched the operator decline |
 | `approval-accept` | `0091e22d-786d-4308-b9d2-9d5c90646335` | Checked that the ID had no denial entry |
 
-The following event payloads came from the original JSONL logs, recovered by
-replaying the filesystem journal on a copy of the stopped receiver's disk.
-For each denial, the hub's `routed` event is followed by the receiver's
-`action_denied` event. The last event is the hub's `routed` record for the
-approved request.
-
-```jsonl
-{"body_excerpt":"","event":"routed","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"policy-deny","to":"receiver","type":"status"}
-{"action":"status_probe","event":"action_denied","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","reason":"role 'guest' may not use 'status_probe'","session":"policy-deny","to":"receiver"}
-{"body_excerpt":"","event":"routed","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"approval-decline","to":"receiver","type":"status"}
-{"action":"status_probe","event":"action_denied","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","reason":"local operator declined approval","session":"approval-decline","to":"receiver"}
-{"body_excerpt":"","event":"routed","from":"allowed-sender","id":"0091e22d-786d-4308-b9d2-9d5c90646335","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"approval-accept","to":"receiver","type":"status"}
-```
+The [recovered JSONL logs](#recovered-jsonl-logs) show the hub's three requests
+at sequences 4, 8, and 12. Sequence 13 is the `ready` reply in session
+`approval-accept`, with message ID `153fec7c-f18b-4732-94a5-f5707c52f685`.
 
 During the run, the receiver's serial capture recorded `arbiter verify-log`
 outputs of `OK: ok, 2 lines` for the receiver audit log and `OK: ok, 14 lines`
@@ -176,9 +166,37 @@ These are the first 14 entries in the recovered hub log, in sequence order.
 | 13 | `routed` | `approval-accept` reply `ready` |
 | 14 | `disconnect` | `allowed-sender` |
 
-The receiver disconnect and hub shutdown added these two records.
+### Recovered JSONL logs
+
+Both complete logs came from a copy of the stopped receiver's disk after
+replaying the filesystem journal on the copy. In the recovered hub log,
+sequence 14's `hash` matches sequence 15's `prev`. Sequences 15 and 16 record
+the receiver disconnect and hub shutdown.
+
+#### `hub.log.jsonl`
 
 ```jsonl
+{"event": {"event": "hub_start", "host": "192.0.2.10", "port": 8765}, "hash": "922d6ee37a51f014b11220f360f1a84111243ed06a81f29114139f827e4cf6a7", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 1, "ts": "2026-12-11T20:53:48.047641Z"}
+{"event": {"event": "register", "node": "receiver", "role": "station"}, "hash": "cb0730f66bfbd68eb798ba6db4c75ea027be95a46db1dfb7ae39ed8cc3921e42", "prev": "922d6ee37a51f014b11220f360f1a84111243ed06a81f29114139f827e4cf6a7", "seq": 2, "ts": "2026-12-11T20:53:49.874953Z"}
+{"event": {"event": "register", "node": "denied-sender", "role": "guest"}, "hash": "69ccc4d6f031783bb1e6a9affb7a48588f3b170fedd792662d58e6444445d97c", "prev": "cb0730f66bfbd68eb798ba6db4c75ea027be95a46db1dfb7ae39ed8cc3921e42", "seq": 3, "ts": "2026-12-11T20:54:04.427905Z"}
+{"event": {"body_excerpt": "", "event": "routed", "from": "denied-sender", "id": "d594626f-1af4-4662-a4da-ff49d7924753", "intent": "status_probe", "recipients": ["receiver"], "requires_ai": false, "session": "policy-deny", "to": "receiver", "type": "status"}, "hash": "344bb38db93ed9926493285fc1cda79bcaf9d4ea6d9ba482bc92da94ea407ffe", "prev": "69ccc4d6f031783bb1e6a9affb7a48588f3b170fedd792662d58e6444445d97c", "seq": 4, "ts": "2026-12-11T20:54:04.473310Z"}
+{"event": {"body_excerpt": "denied: role 'guest' may not use 'status_probe'", "event": "routed", "from": "receiver", "id": "9ac8b582-071d-4b20-9594-b9bcd352e585", "intent": "status_probe", "recipients": ["denied-sender"], "requires_ai": false, "session": "policy-deny", "to": "denied-sender", "type": "result"}, "hash": "9d14697afa1b18c850a8b89f9a2fc741f71fa6ccc12b3ed548ef545c450f2d61", "prev": "344bb38db93ed9926493285fc1cda79bcaf9d4ea6d9ba482bc92da94ea407ffe", "seq": 5, "ts": "2026-12-11T20:54:04.537840Z"}
+{"event": {"event": "disconnect", "node": "denied-sender"}, "hash": "e05da8ec319f6b865a74296e6b01c8b1074f9d5e168d20e2a31ee5c294344f75", "prev": "9d14697afa1b18c850a8b89f9a2fc741f71fa6ccc12b3ed548ef545c450f2d61", "seq": 6, "ts": "2026-12-11T20:54:04.595764Z"}
+{"event": {"event": "register", "node": "allowed-sender", "role": "operator"}, "hash": "3188583ae569fb61e02e4166d5af1409f37a6afa06d0ec7f79d7189f637ba27e", "prev": "e05da8ec319f6b865a74296e6b01c8b1074f9d5e168d20e2a31ee5c294344f75", "seq": 7, "ts": "2026-12-11T20:54:06.457129Z"}
+{"event": {"body_excerpt": "", "event": "routed", "from": "allowed-sender", "id": "df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0", "intent": "status_probe", "recipients": ["receiver"], "requires_ai": false, "session": "approval-decline", "to": "receiver", "type": "status"}, "hash": "ddf5683629210e7367c401b9889cf1d52ffad702db60f9a749bc2be8e8bf39cd", "prev": "3188583ae569fb61e02e4166d5af1409f37a6afa06d0ec7f79d7189f637ba27e", "seq": 8, "ts": "2026-12-11T20:54:06.494145Z"}
+{"event": {"body_excerpt": "denied: local operator declined approval", "event": "routed", "from": "receiver", "id": "ca561b6c-b8d0-4fcd-b2e0-fea978bbd9d3", "intent": "status_probe", "recipients": ["allowed-sender"], "requires_ai": false, "session": "approval-decline", "to": "allowed-sender", "type": "result"}, "hash": "8de33985cd0e5cd8838aa152b72de5d0ebd03ab9c3dd144aa6afe20a3520c3f6", "prev": "ddf5683629210e7367c401b9889cf1d52ffad702db60f9a749bc2be8e8bf39cd", "seq": 9, "ts": "2026-12-11T20:54:06.596442Z"}
+{"event": {"event": "disconnect", "node": "allowed-sender"}, "hash": "bb971f73bed5ce437273256c6b689229deeb66b78f7a944783c57a9014c187ed", "prev": "8de33985cd0e5cd8838aa152b72de5d0ebd03ab9c3dd144aa6afe20a3520c3f6", "seq": 10, "ts": "2026-12-11T20:54:06.647993Z"}
+{"event": {"event": "register", "node": "allowed-sender", "role": "operator"}, "hash": "28242af3b580707ebbfdc0526739e9c4f5cafa071ab6d326a5f823bfa1fc27a8", "prev": "bb971f73bed5ce437273256c6b689229deeb66b78f7a944783c57a9014c187ed", "seq": 11, "ts": "2026-12-11T20:54:08.630249Z"}
+{"event": {"body_excerpt": "", "event": "routed", "from": "allowed-sender", "id": "0091e22d-786d-4308-b9d2-9d5c90646335", "intent": "status_probe", "recipients": ["receiver"], "requires_ai": false, "session": "approval-accept", "to": "receiver", "type": "status"}, "hash": "e686c145bbf5721581d4fba99e8cfc7ddca0d8c44d65e0225ca56723275ee376", "prev": "28242af3b580707ebbfdc0526739e9c4f5cafa071ab6d326a5f823bfa1fc27a8", "seq": 12, "ts": "2026-12-11T20:54:08.664157Z"}
+{"event": {"body_excerpt": "ready", "event": "routed", "from": "receiver", "id": "153fec7c-f18b-4732-94a5-f5707c52f685", "intent": "status_probe", "recipients": ["allowed-sender"], "requires_ai": false, "session": "approval-accept", "to": "allowed-sender", "type": "result"}, "hash": "490f4c06e239148437782040f72442ee258de81a79d4f2e4b6067d08ef9e552f", "prev": "e686c145bbf5721581d4fba99e8cfc7ddca0d8c44d65e0225ca56723275ee376", "seq": 13, "ts": "2026-12-11T20:54:08.741594Z"}
+{"event": {"event": "disconnect", "node": "allowed-sender"}, "hash": "a4849863c60b53048a2e8df0273a8721be0663878da1b23eaf15acbf1f45b29e", "prev": "490f4c06e239148437782040f72442ee258de81a79d4f2e4b6067d08ef9e552f", "seq": 14, "ts": "2026-12-11T20:54:08.809561Z"}
 {"event": {"event": "disconnect", "node": "receiver"}, "hash": "50afa2714a3a27cbaf5aa4e848bf98677936b69004c3c1b43b30ef4af9c22997", "prev": "a4849863c60b53048a2e8df0273a8721be0663878da1b23eaf15acbf1f45b29e", "seq": 15, "ts": "2026-12-11T20:54:25.549041Z"}
 {"event": {"event": "hub_stop"}, "hash": "6db3c7ecd06f4cc4f914421920eb234d12b50845f1f3ca2d6ddaf0f0380a61a7", "prev": "50afa2714a3a27cbaf5aa4e848bf98677936b69004c3c1b43b30ef4af9c22997", "seq": 16, "ts": "2026-12-11T20:54:25.762306Z"}
+```
+
+#### Receiver audit log
+
+```jsonl
+{"event": {"action": "status_probe", "event": "action_denied", "from": "denied-sender", "id": "d594626f-1af4-4662-a4da-ff49d7924753", "reason": "role 'guest' may not use 'status_probe'", "session": "policy-deny", "to": "receiver"}, "hash": "1b29efc4bed9eba913e9d3df3430830483b8c04b0792d1d42e516a8fbccb49ec", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 1, "ts": "2026-12-11T20:54:04.491355Z"}
+{"event": {"action": "status_probe", "event": "action_denied", "from": "allowed-sender", "id": "df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0", "reason": "local operator declined approval", "session": "approval-decline", "to": "receiver"}, "hash": "54a9914c4e28c6a2faad64821b999312ea2a3276a45fb2c0c3a1bf1af8a14909", "prev": "1b29efc4bed9eba913e9d3df3430830483b8c04b0792d1d42e516a8fbccb49ec", "seq": 2, "ts": "2026-12-11T20:54:06.557267Z"}
 ```
