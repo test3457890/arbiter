@@ -26,8 +26,8 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - DONE  Status probe checks client policy and writes denials to a hash-chained audit log
 - DONE  T12 Policy enforced end to end on the client, approval prompts
   - DONE  `/status` policy and approval verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-status-approval-test)
-  - DONE  `read_file` and `run_readonly_diag` gated by local policy, protected paths and approval. Proven by automated tests (`tests/test_actions.py`), localhost only.
-  - TODO  Run the real-action cases in GNS3 (needs Brett's go-ahead).
+  - DONE  `read_file` and `run_readonly_diag` gated by local policy, protected paths and approval. Proven by automated tests (`tests/test_actions.py`).
+  - DONE  Real-action cases verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-real-action-test-t12)
   - TODO  `lab_scan` client executor (planned, denied as not available until then).
 - TODO  T13 Rogue node tests (spoof, replay, flood, out-of-scope requests)
 - TODO  T14 simulate_clients.py stress run, 2 / 6 / 12 / 20 nodes

@@ -9,7 +9,7 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 - Phases 0 and 1: hub, signed messages, store, offline queue, CLI chat, wake-on-message stub, kill switch, policy engine, hash-chained log, CI on Ubuntu and Windows.
 - Two-node GNS3 functional test with no internet uplink (T11).
 - `/status` policy and local approval, verified in GNS3 (recorded lab evidence in docs/stress-test.md): a denied role is refused with an audit entry, a declined approval is refused with an audit entry, and an approved request returns ready.
-- T12: real actions `read_file` and `run_readonly_diag` are checked on the receiving node by local policy, protected paths and local approval, with every outcome in a hash-chained audit log. Proven by automated tests on localhost (`tests/test_actions.py`). Not yet run in GNS3.
+- T12: real actions `read_file` and `run_readonly_diag` are checked on the receiving node by local policy, protected paths and local approval, with every outcome in a hash-chained audit log. Proven by automated tests (`tests/test_actions.py`) and verified in GNS3 with no uplink (recorded lab evidence in docs/stress-test.md): policy denial, declined and approved prompts, protected keys file, hard-blocked path, link escape, fixed diagnostic, and `lab_scan` refused.
 
 ## In progress
 
@@ -21,7 +21,7 @@ Order of work. Each step waits for the one before it.
 
 | Step | Item | Status |
 |---|---|---|
-| 1 | Finish T12 for real actions beyond `/status` | Built (automated tests). GNS3 run and `lab_scan` executor planned |
+| 1 | Finish T12 for real actions beyond `/status` | Built (automated tests and GNS3). `lab_scan` executor planned |
 | 2 | T13 rogue node tests: spoof, replay, flood, out-of-scope requests | Planned |
 | 3 | T14 stress runs at 2, 6, 12 and 20 nodes | Planned |
 | 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | Planned |

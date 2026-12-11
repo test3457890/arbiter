@@ -13,5 +13,7 @@ This repo follows Brett's **Universal AI Development Standard v1.0**. Short vers
   `RELEASE_AUDIT.md` with one status: NOT REVIEWED / BLOCKED / REMEDIATION REQUIRED /
   HUMAN REVIEW REQUIRED / TECHNICALLY READY FOR RELEASE.
 - **Style:** no em dashes anywhere. Short, scannable docs.
-- **Workflow:** small commits, tasks in TASKS.md, draft PRs, no merge to main without Brett.
-  A second AI cross-checks before merge.
+- **Workflow:** small commits, tasks in TASKS.md. A second AI (a different model) cross-checks
+  every task before it lands. Brett approved on 2026-12-11 that a finished task may be pushed
+  straight to main once ruff and pytest pass and the cross-check is done; CI on Ubuntu and
+  Windows is checked after each push and red CI is fixed first. Never force-push.
