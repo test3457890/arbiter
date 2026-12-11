@@ -1,6 +1,6 @@
 """Spin up N fake clients against a local hub and measure delivery and latency.
 
-Starts its own hub in a temp data folder. Checks the stress-test pass criteria in
+Starts its own hub in a temp data folder and uses TLS by default. Checks the pass criteria in
 docs/stress-test.md. The hub's own delivery table is the truth: every message the
 hub stored (acked or not) must reach exactly the node it was for, and every ack the
 senders saw must be in the store. The hub log hash chain must verify and run from
@@ -79,11 +79,14 @@ def peak_memory_mb() -> float | None:
     return kb / 1024 if sys.platform != "darwin" else kb / 2**20
 
 
-async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | None) -> dict:
+async def run(
+    nodes: int, messages: int, rate: float, kill: int, seed: int | None, *, tls: bool = True,
+) -> dict:
     from arbiter.client.node import HubRefused, Node
     from arbiter.hub.auth import enroll_local
     from arbiter.hub.server import Hub
     from arbiter.log.chain import verify_chain
+    from arbiter.tls import client_ssl_context, create_hub_cert, hub_ssl_context
 
     rng = random.Random(seed)
     errors = _ErrorCounter()
@@ -96,9 +99,14 @@ async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | Non
     with tempfile.TemporaryDirectory() as tmp:
         names = [f"sim-{i}" for i in range(1, nodes + 1)]
         keys = {n: enroll_local(tmp, n, "sim") for n in names}
-        hub = Hub(tmp, port=0)
+        server_tls = client_tls = None
+        if tls:
+            cert_path = create_hub_cert(tmp, ["127.0.0.1"])
+            server_tls = hub_ssl_context(tmp)
+            client_tls = client_ssl_context(cert_path)
+        hub = Hub(tmp, port=0, ssl_context=server_tls)
         await hub.start()
-        url = f"ws://127.0.0.1:{hub.port}"
+        url = f"{'wss' if tls else 'ws'}://127.0.0.1:{hub.port}"
 
         sent_at: dict[str, float] = {}
         latencies: list[float] = []
@@ -116,7 +124,10 @@ async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | Non
             return on_msg
 
         clients = {
-            n: Node(n, keys[n], url, on_message=handler_for(n), hub_public=hub.public_key)
+            n: Node(
+                n, keys[n], url, on_message=handler_for(n), hub_public=hub.public_key,
+                ssl_context=client_tls,
+            )
             for n in names
         }
         for c in clients.values():
@@ -193,7 +204,7 @@ async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | Non
     lat = sorted(latencies)
     total = nodes * messages
     result = {
-        "nodes": nodes, "msgs_per_node": messages, "rate": rate, "kill": kill,
+        "nodes": nodes, "msgs_per_node": messages, "rate": rate, "kill": kill, "tls": tls,
         "elapsed_s": round(elapsed, 2), "acked": len(acked_ids), "refused": refused,
         "stored": len(stored_ids), "stored_not_acked": len(stored_ids - acked_ids),
         "delivered": len(received), "lost": len(lost), "wrong_recipient": len(wrong),
@@ -237,13 +248,16 @@ def main() -> int:
     ap.add_argument("--kill", type=int, default=0,
                     help="clients to drop and reconnect mid-run (chaos)")
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--tls", action=argparse.BooleanOptionalAction, default=True,
+                    help="use TLS (default), or plain loopback with --no-tls")
     ap.add_argument("--json", action="store_true", help="print one JSON line")
     a = ap.parse_args()
-    r = asyncio.run(run(a.nodes, a.messages, a.rate, a.kill, a.seed))
+    r = asyncio.run(run(a.nodes, a.messages, a.rate, a.kill, a.seed, tls=a.tls))
     if a.json:
         print(json.dumps(r))
     else:
-        print(f"nodes={r['nodes']} msgs/node={r['msgs_per_node']} kill={r['kill']} "
+        print(f"transport={'wss' if r['tls'] else 'ws'} "
+              f"nodes={r['nodes']} msgs/node={r['msgs_per_node']} kill={r['kill']} "
               f"elapsed={r['elapsed_s']}s")
         print(f"acked={r['acked']} refused={r['refused']} stored={r['stored']} "
               f"(not acked {r['stored_not_acked']}) delivered={r['delivered']} lost={r['lost']} "

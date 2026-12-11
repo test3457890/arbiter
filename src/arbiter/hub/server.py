@@ -8,6 +8,7 @@ An ack means the message is in SQLite, so it survives a hub restart.
 from __future__ import annotations
 
 import asyncio
+import ssl
 import time
 from collections import deque
 from datetime import UTC, datetime
@@ -23,6 +24,7 @@ from arbiter.hub.store import Store
 from arbiter.keys import public_hex
 from arbiter.log.chain import ChainLog
 from arbiter.protocol import MAX_FRAME_BYTES, Envelope, make_frame, parse, parse_ts, verify
+from arbiter.tls import is_loopback
 
 TS_WINDOW_S = 300
 RATE_LIMIT = 20  # messages per second per connection
@@ -30,10 +32,16 @@ REGISTER_TIMEOUT_S = 10
 
 
 class Hub:
-    def __init__(self, data_dir: str | Path, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(
+        self, data_dir: str | Path, host: str = "127.0.0.1", port: int = 8765,
+        ssl_context: ssl.SSLContext | None = None,
+    ):
+        if ssl_context is None and not is_loopback(host):
+            raise ValueError("a hub on a non-loopback address must use TLS")
         self.data = Path(data_dir)
         self.data.mkdir(parents=True, exist_ok=True)
         self.host, self.port = host, port
+        self.ssl_context = ssl_context
         self.keys = KeyStore(self.data / "keys.json")
         self._private_key = load_or_create_hub_key(self.data)
         self.public_key = self._private_key.public_key()
@@ -48,7 +56,7 @@ class Hub:
 
     async def start(self) -> Server:
         self._server = await serve(
-            self.handler, self.host, self.port, max_size=MAX_FRAME_BYTES
+            self.handler, self.host, self.port, max_size=MAX_FRAME_BYTES, ssl=self.ssl_context,
         )
         self.port = self._server.sockets[0].getsockname()[1]  # real port if 0 was given
         self.log.append({"event": "hub_start", "host": self.host, "port": self.port})

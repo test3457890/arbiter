@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import ssl
 from collections.abc import Awaitable, Callable
 from typing import Any, Self
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
+from websockets.uri import parse_uri
 
 from arbiter.client.actions import ActionGate
 from arbiter.client.status_probe import StatusProbe
@@ -28,9 +30,12 @@ from arbiter.protocol import (
     open_frame,
     sign,
 )
+from arbiter.tls import check_pinned_client_context, is_loopback
 
 Handler = Callable[[Envelope], Awaitable[None] | None]
 logger = logging.getLogger(__name__)
+# websockets 15 added automatic proxy discovery and the option to turn it off.
+_SUPPORTS_PROXY = "proxy" in inspect.signature(connect).parameters
 
 
 class HubRefused(Exception):
@@ -44,11 +49,13 @@ class Node:
         hub_public: Ed25519PublicKey,
         status_probe: StatusProbe | None = None,
         actions: ActionGate | None = None,
+        ssl_context: ssl.SSLContext | None = None,
     ):
         self.id = node_id
         self.private_key = private_key
         self.hub_public = hub_public
         self.url = url
+        self.ssl_context = ssl_context
         self.on_message = on_message
         self._status_probe = status_probe
         self._actions = actions
@@ -60,7 +67,20 @@ class Node:
         self.bad_frames = 0
 
     async def connect(self, timeout: float = 10) -> None:
-        self.ws = await connect(self.url, max_size=MAX_FRAME_BYTES)
+        uri = parse_uri(self.url)
+        options: dict[str, Any] = {"ssl": self.ssl_context, "max_size": MAX_FRAME_BYTES}
+        if uri.secure:
+            if self.ssl_context is None:
+                raise ValueError("wss requires an SSL context with the pinned hub certificate")
+            check_pinned_client_context(self.ssl_context)
+        else:
+            if not is_loopback(uri.host):
+                raise ValueError("plain ws is only allowed on loopback")
+            # An explicit host prevents cross-origin redirects. Keep plaintext off proxies.
+            options["host"] = uri.host
+            if _SUPPORTS_PROXY:
+                options["proxy"] = None
+        self.ws = await connect(self.url, **options)
         reg = new_envelope(from_=self.id, to="hub", type="status", intent="register")
         reg = sign(reg, self.private_key)
         await self.ws.send(reg.to_json())

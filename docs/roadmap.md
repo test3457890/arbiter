@@ -25,7 +25,7 @@ its own private key.
 
 | Milestone | Status |
 |---|---|
-| Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). | In progress. Ed25519 keys built (automated tests); TLS planned |
+| Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). | Built (automated tests): Ed25519 keys and TLS 1.3 with a pinned hub certificate. Not yet run in GNS3 |
 | Provide a guided setup for enrolling a new machine and confirming it can connect. | Planned |
 | Try the hardened setup on the owner's machines first. | Planned |
 | Complete a security review and resolve its blockers before inviting friends to opt in. | Planned |

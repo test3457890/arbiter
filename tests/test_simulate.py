@@ -18,9 +18,10 @@ sim = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sim)
 
 
-@pytest.mark.parametrize("kill", [0, 2])
-def test_simulate_small_run_passes_criteria(kill):
-    r = asyncio.run(sim.run(nodes=4, messages=10, rate=20.0, kill=kill, seed=7))
+@pytest.mark.parametrize(("kill", "tls"), [(0, True), (2, True), (0, False)])
+def test_simulate_small_run_passes_criteria(kill, tls):
+    r = asyncio.run(sim.run(nodes=4, messages=10, rate=20.0, kill=kill, seed=7, tls=tls))
+    assert r["tls"] is tls
     assert r["passed"], r
     assert r["lost"] == 0 and r["wrong_recipient"] == 0
     assert r["log_chain"].startswith("ok")

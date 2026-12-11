@@ -15,15 +15,27 @@ do not control.
   Arbiter attempts mode `0600` on private files. Windows access is controlled
   by the folder's ACLs. Keep runtime data out of git.
 
+## TLS transport
+
+- The hub uses TLS 1.3 and binds `127.0.0.1` by default. TLS encrypts messages,
+  including file excerpts and diagnostic output, between each node and the hub.
+- Nodes trust one self-signed hub certificate and check the URL host against
+  the certificate's subject alternative names. Distribute `data/hub-tls.crt`
+  over a trusted channel and compare its SHA-256 fingerprint. Keep the
+  unencrypted PEM private key, `data/hub-tls.key`, on the hub. Filesystem
+  permissions protect the key and prevent unauthorized changes to the pin.
+- An explicit `--no-tls` hub and `ws://` node URL allow plaintext on loopback only.
+
 ## Known gaps (Phase 1)
 
-- **No TLS.** Traffic is plain WebSocket. Anyone on the wire can read it. Messages are
-  signed (tamper is detected), not encrypted. Use only on an isolated lab switch.
+- **Certificate replacement is manual.** Each node has one hub certificate and
+  there is no revocation mechanism. If the TLS key is compromised or the certificate
+  expires, generate a replacement pair, restart the hub, and replace the pin on
+  every node.
+- **TLS ends at the hub.** The hub reads and stores messages. On-disk contents
+  depend on filesystem access controls.
 - **Log truncation.** The hash chain catches edits and deletions in the middle. It cannot
   catch a deleted tail or a full rewrite unless the last hash is copied somewhere else.
-- **Hub binds 127.0.0.1 by default.** Binding to a lab IP prints a warning.
-- **Action output is not encrypted.** `read_file` excerpts and diagnostic output
-  are redacted and capped, but travel over plain WebSocket until TLS (D03).
 
 Full list: [docs/threat-model.md](docs/threat-model.md).
 

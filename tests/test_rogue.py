@@ -34,6 +34,7 @@ from arbiter.protocol import (
     new_envelope,
     sign,
 )
+from arbiter.tls import client_ssl_context, create_hub_cert, hub_ssl_context
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIONS = yaml.safe_load((ROOT / "config/actions.example.yaml").read_text(encoding="utf-8"))
@@ -54,7 +55,7 @@ async def settle(pred, timeout=5.0):
 class Lab:
     """Hub on a random localhost port. node-a defender, rogue attacker, station gate node."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, *, tls=False):
         self.tmp = tmp_path
         self.keys = {
             "node-a": enroll_local(tmp_path, "node-a", "defender"),
@@ -62,17 +63,28 @@ class Lab:
             "station": enroll_local(tmp_path, "station", "station"),
             "insider": enroll_local(tmp_path, "insider", "defender"),
         }
-        self.hub = Hub(tmp_path, port=0)
+        server_tls = self.client_tls = None
+        if tls:
+            cert = create_hub_cert(tmp_path, ["127.0.0.1"])
+            server_tls = hub_ssl_context(tmp_path)
+            self.client_tls = client_ssl_context(cert)
+        self.hub = Hub(tmp_path, port=0, ssl_context=server_tls)
 
     @property
     def url(self):
-        return f"ws://127.0.0.1:{self.hub.port}"
+        return f"{'wss' if self.client_tls else 'ws'}://127.0.0.1:{self.hub.port}"
 
     def node(self, name, inbox=None, **kw):
         cb = (lambda e: inbox.append(e)) if inbox is not None else None
         return Node(
-            name, self.keys[name], self.url, on_message=cb, hub_public=self.hub.public_key, **kw,
+            name, self.keys[name], self.url, on_message=cb, hub_public=self.hub.public_key,
+            ssl_context=self.client_tls, **kw,
         )
+
+
+@pytest.fixture(params=[False, True], ids=["ws", "wss"])
+def transport_lab(tmp_path, request):
+    return Lab(tmp_path, tls=request.param)
 
 
 class CountingApprover:
@@ -124,9 +136,9 @@ def audit_events(path):
 
 # ======================= spoof =======================
 
-def test_spoof_register_with_wrong_key_does_not_kick_real_node(tmp_path):
+def test_spoof_register_with_wrong_key_does_not_kick_real_node(transport_lab):
     async def go():
-        lab = Lab(tmp_path)
+        lab = transport_lab
         await lab.hub.start()
         inbox = []
         try:
@@ -134,6 +146,7 @@ def test_spoof_register_with_wrong_key_does_not_kick_real_node(tmp_path):
                 with pytest.raises(ConnectionClosedError, match="4001"):
                     await Node(
                         "node-a", new_private_key(), lab.url, hub_public=lab.hub.public_key,
+                        ssl_context=lab.client_tls,
                     ).connect()
                 # the real node-a is still the registered connection and still gets mail
                 await insider.send("node-a", "still you?")
@@ -332,20 +345,20 @@ async def _send_presigned(node, env, timeout=5):
 
 # ======================= replay =======================
 
-def test_replay_of_captured_register_refused(tmp_path):
+def test_replay_of_captured_register_refused(transport_lab):
     async def go():
-        lab = Lab(tmp_path)
+        lab = transport_lab
         await lab.hub.start()
         try:
             reg = sign(
                 new_envelope(from_="node-a", to="hub", type="status", intent="register"),
                 lab.keys["node-a"],
             )
-            async with connect(lab.url) as ws:
+            async with connect(lab.url, ssl=lab.client_tls) as ws:
                 await ws.send(reg.to_json())
                 assert json.loads(await ws.recv())["kind"] == "registered"
             # an eavesdropper replays the same register frame
-            async with connect(lab.url) as ws:
+            async with connect(lab.url, ssl=lab.client_tls) as ws:
                 await ws.send(reg.to_json())
                 with pytest.raises(ConnectionClosed) as closed:
                     await asyncio.wait_for(ws.recv(), 3)

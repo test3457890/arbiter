@@ -3,6 +3,19 @@
 Schema: [schemas/message.schema.json](../schemas/message.schema.json).
 Code: `src/arbiter/protocol.py`.
 
+## Transport
+
+The default transport is WebSocket over TLS 1.3 (`wss://127.0.0.1:8765`).
+Each node trusts one self-signed hub certificate, pinned in `data/hub-tls.crt`
+or at the path in `ARBITER_HUB_CERT`. The node checks the certificate against
+the pin and matches the DNS name or IP in the URL against the certificate's
+subject alternative names before sending a registration. System CA roots are
+outside this trust store. Nodes still sign envelopes, and the hub still signs
+its frames with its separate Ed25519 key.
+
+Plain WebSocket (`ws://`) is available only on loopback with `arbiter hub --no-tls`
+and an explicit `ws://` client URL.
+
 ## Envelope (client to hub)
 
 ```json

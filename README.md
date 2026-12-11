@@ -18,12 +18,13 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Create the hub identity and generate each node's private key locally. The commands
-below use one machine for a lab. On separate machines, run `hub-key` on the hub
-and `keygen` on each node.
+Create the hub signing identity and TLS certificate, then generate each node's
+private key locally. The commands below use one machine for a lab. On separate
+machines, run `hub-key` and `hub-tls` on the hub and `keygen` on each node.
 
 ```powershell
 arbiter hub-key
+arbiter hub-tls --name 127.0.0.1
 arbiter keygen node-a
 arbiter keygen node-b
 arbiter keygen agent-1
@@ -34,14 +35,20 @@ with `defender` for node-a, `attacker` for node-b, and `agent` for agent-1.
 Each command enrolls that node's public key in `data/keys.json`. Restart a
 running hub after changing enrollment.
 
-Copy the hub's `data/hub.pub` to each node's data folder over a trusted channel.
-Nodes use that copy to verify hub frames. On one machine with one data folder,
-the file is already in place. Keep each node's `data/node-keys/NODE.key` on its
-node and `data/hub-identity.key` on the hub. All these files are under the
-git-ignored `data/` directory. A hub upgrading from shared secrets must move
-its old `keys.json` aside and re-enroll every node.
+Copy the hub's `data/hub.pub` and `data/hub-tls.crt` to each node's data folder
+over a trusted channel. Verify the certificate copy's SHA-256 fingerprint
+against the value printed by `hub-tls` or by the hub at startup. Nodes use the
+public key to verify hub frames and the certificate to authenticate the hub
+over TLS. On one machine with one data folder, both files are already in place.
+Keep each node's `data/node-keys/NODE.key` on its node and keep
+`data/hub-identity.key` and `data/hub-tls.key` on the hub. All these files are
+under the git-ignored `data/` directory. A hub upgrading from shared secrets
+must move its old `keys.json` aside and re-enroll every node.
 
-Start the hub (localhost only by default):
+If OpenSSL is available, print the fingerprint of the node's copy with
+`openssl x509 -in data/hub-tls.crt -noout -fingerprint -sha256`.
+
+Start the hub. The default endpoint is `wss://127.0.0.1:8765`.
 
 ```powershell
 arbiter hub
@@ -62,6 +69,17 @@ arbiter agent agent-1
 
 In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do not.
 
+For separate lab machines, pass `--name` to `hub-tls` once for every DNS name
+or IP address that nodes will use, such as `--name 127.0.0.1 --name hub.lab`.
+Run `arbiter hub --host LAB_IP`, using the hub's lab interface IP, and set
+`--url wss://hub.lab:8765` on each node. The URL host must match a name in the
+certificate. Set `ARBITER_HUB_CERT` to the pinned certificate path if it differs
+from `data/hub-tls.crt`. To replace the certificate, rerun `hub-tls` with the
+required names and `--force`, restart the hub, and distribute the new pin.
+
+For a plaintext loopback comparison, run `arbiter hub --no-tls` and pass
+`--url ws://127.0.0.1:8765` to each node.
+
 ## Commands
 
 | Command | What it does |
@@ -70,7 +88,8 @@ In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do
 | `arbiter add-node NODE --role ROLE --public HEX [--replace]` | enroll a node public key on the hub |
 | `arbiter remove-node NODE` | remove a node enrollment from the hub |
 | `arbiter hub-key` | create the hub identity if needed and print its public key |
-| `arbiter hub` | run the hub |
+| `arbiter hub-tls --name NAME [--name NAME ...] [--force]` | create the TLS key and certificate and print the fingerprint |
+| `arbiter hub [--host HOST] [--port PORT] [--no-tls]` | run the TLS hub, with a plain WebSocket option on loopback only |
 | `arbiter chat NODE --to PEER` | interactive chat |
 | `arbiter send NODE --to PEER "text"` | send one message and exit |
 | `arbiter agent NODE` | run the stub agent (wakes only on `requires_ai`) |

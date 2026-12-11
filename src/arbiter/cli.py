@@ -1,4 +1,4 @@
-"""Commands: keygen, add-node, remove-node, hub-key, hub, chat, send, agent,
+"""Commands: keygen, add-node, remove-node, hub-key, hub-tls, hub, chat, send, agent,
 verify-log, kill, unkill and policy-check.
 """
 
@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import ipaddress
+import os
+import ssl
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from websockets.exceptions import ConnectionClosed
@@ -28,12 +30,38 @@ from arbiter.hub.auth import (
 from arbiter.keys import new_private_key, public_hex, write_private_key
 from arbiter.policy.engine import Decision
 from arbiter.protocol import ACTION_PREFIX, STATUS_PROBE, Envelope
+from arbiter.tls import (
+    TLS_CERT_FILE,
+    TLS_KEY_FILE,
+    cert_fingerprint,
+    client_ssl_context,
+    create_hub_cert,
+    hub_ssl_context,
+    is_loopback,
+)
 
-DEFAULT_URL = "ws://127.0.0.1:8765"
+DEFAULT_URL = "wss://127.0.0.1:8765"
 
 
 def _keys_path(args: argparse.Namespace) -> Path:
     return Path(args.data) / "keys.json"
+
+
+def _hub_cert_path(args: argparse.Namespace) -> Path | None:
+    if urlsplit(args.url).scheme != "wss":
+        return None
+    return Path(os.environ.get("ARBITER_HUB_CERT", Path(args.data) / TLS_CERT_FILE))
+
+
+def _client_ssl_context(cert_path: Path | None) -> ssl.SSLContext | None:
+    if cert_path is None:
+        return None
+    try:
+        return client_ssl_context(cert_path)
+    except FileNotFoundError:
+        raise SystemExit(f"No pinned hub certificate. Copy {TLS_CERT_FILE} to {cert_path}.") from None
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot load pinned hub certificate at {cert_path}: {exc}") from None
 
 
 def _safe_text(text: str) -> str:
@@ -141,17 +169,40 @@ def cmd_hub_key(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_hub_tls(args: argparse.Namespace) -> int:
+    try:
+        cert_path = create_hub_cert(args.data, args.name, overwrite=args.force)
+    except FileExistsError as exc:
+        print(f"TLS file already exists at {exc}. Use --force to replace the pair.", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Hub TLS certificate saved to {cert_path}")
+    print(f"Hub TLS certificate SHA-256 fingerprint: {cert_fingerprint(cert_path)}")
+    print(f"Copy {TLS_CERT_FILE} to each node's data folder. Keep {TLS_KEY_FILE} on the hub.")
+    return 0
+
+
 def cmd_hub(args: argparse.Namespace) -> int:
     from arbiter.hub.server import Hub
 
-    try:
-        loopback = ipaddress.ip_address(args.host).is_loopback
-    except ValueError:
-        loopback = args.host == "localhost"
-    if not loopback:
-        print(f"WARNING: binding {args.host}. No TLS yet. Isolated lab switch only.")
-    hub = Hub(args.data, host=args.host, port=args.port)
-    print(f"Hub on ws://{args.host}:{args.port}  data: {args.data}  (Ctrl+C to stop)")
+    ssl_context = None
+    scheme = "ws"
+    if args.no_tls:
+        if not is_loopback(args.host):
+            raise SystemExit("--no-tls is only allowed on loopback")
+    else:
+        try:
+            ssl_context = hub_ssl_context(args.data)
+            fingerprint = cert_fingerprint(Path(args.data) / TLS_CERT_FILE)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from None
+        scheme = "wss"
+        print(f"Hub TLS certificate SHA-256 fingerprint: {fingerprint}")
+    hub = Hub(args.data, host=args.host, port=args.port, ssl_context=ssl_context)
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    print(f"Hub on {scheme}://{host}:{args.port}  data: {args.data}  (Ctrl+C to stop)")
     try:
         asyncio.run(hub.serve_forever())
     except KeyboardInterrupt:
@@ -162,6 +213,8 @@ def cmd_hub(args: argparse.Namespace) -> int:
 async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = None) -> None:
     from arbiter.client.node import HubRefused, Node
 
+    cert_path = _hub_cert_path(args)
+    ssl_context = _client_ssl_context(cert_path)
     key = load_node_key(args.node, args.data)
     hub_public = load_hub_public(args.data)
     approval = _ChatApproval() if (args.respond_status or args.respond_actions) else None
@@ -181,20 +234,23 @@ async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = 
         if args.respond_actions:
             from arbiter.client.actions import ActionGate
 
-            audit_path = Path(args.data) / f"actions-{uuid4().hex}.log.jsonl"
+            data = Path(args.data)
+            audit_path = data / f"actions-{uuid4().hex}.log.jsonl"
+            protected_paths = [
+                data, node_key_path(data, args.node), data / HUB_IDENTITY_FILE, _keys_path(args),
+                data / TLS_KEY_FILE, data / TLS_CERT_FILE, args.scope, args.actions,
+            ]
+            if cert_path is not None and cert_path != data / TLS_CERT_FILE:
+                protected_paths.append(cert_path)
             actions = ActionGate(
                 policy, ChainLog(audit_path), approve=approval.confirm_action,
-                protected_paths=[
-                    args.data, node_key_path(args.data, args.node),
-                    Path(args.data) / HUB_IDENTITY_FILE, _keys_path(args),
-                    args.scope, args.actions,
-                ],
+                protected_paths=protected_paths,
             )
             print(f"Action audit: {audit_path}")
 
     node = Node(
         args.node, key, args.url, on_message=_print_env, hub_public=hub_public,
-        status_probe=status_probe, actions=actions,
+        status_probe=status_probe, actions=actions, ssl_context=ssl_context,
     )
     await node.connect()
     to = args.to
@@ -249,8 +305,11 @@ def cmd_chat(args: argparse.Namespace) -> int:
 async def _send(args: argparse.Namespace) -> int:
     from arbiter.client.node import HubRefused, Node
 
+    ssl_context = _client_ssl_context(_hub_cert_path(args))
     key = load_node_key(args.node, args.data)
-    async with Node(args.node, key, args.url, hub_public=load_hub_public(args.data)) as node:
+    async with Node(
+        args.node, key, args.url, hub_public=load_hub_public(args.data), ssl_context=ssl_context,
+    ) as node:
         try:
             env = await node.send(
                 args.to, args.text, type=args.type, intent=args.intent,
@@ -271,9 +330,11 @@ async def _agent(args: argparse.Namespace) -> None:
     from arbiter.agents.base import EchoStubAgent
     from arbiter.agents.runner import AgentRunner
 
+    ssl_context = _client_ssl_context(_hub_cert_path(args))
     key = load_node_key(args.node, args.data)
     runner = AgentRunner(
         args.node, key, args.url, EchoStubAgent(), hub_public=load_hub_public(args.data),
+        ssl_context=ssl_context,
     )
     await runner.start()
     print(f"Agent {args.node} sleeping. Wakes only on requires_ai chat/task. Ctrl+C to stop.")
@@ -365,9 +426,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("hub-key", help="create or print the hub public key").set_defaults(func=cmd_hub_key)
 
+    s = sub.add_parser("hub-tls", help="create the hub TLS certificate and key")
+    s.add_argument("--name", action="append", required=True, help="DNS name or IP address for TLS")
+    s.add_argument("--force", action="store_true", help="replace the existing certificate and key")
+    s.set_defaults(func=cmd_hub_tls)
+
     s = sub.add_parser("hub", help="run the hub")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-tls", action="store_true", help="allow plain WebSockets on loopback only")
     s.set_defaults(func=cmd_hub)
 
     for name, func, helptext in (("chat", cmd_chat, "interactive chat"),
