@@ -100,9 +100,10 @@ class Hub:
     async def _deliver(self, env: Envelope, node: str) -> None:
         ws = self.conns.get(node)
         key = self.keys.key(node)
-        if ws is None or key is None:
-            return
-        sender_role = self.keys.role(env.from_) if env.is_status_probe else None
+        if ws is None or key is None or self._frozen():
+            return  # stays pending; a frozen hub delivers nothing, queued or new
+        needs_role = env.is_status_probe or env.is_action_request
+        sender_role = self.keys.role(env.from_) if needs_role else None
         try:
             await ws.send(make_frame(
                 "deliver", key, ref=env.id, envelope=env, sender_role=sender_role,
@@ -208,8 +209,9 @@ class Hub:
             self._refuse("no recipients", node, env)
             await self._send_error(ws, key, env.id, "no recipients")
             return
-        if env.is_status_probe and recipients != [env.to]:
-            reason = "status probe requires a direct recipient"
+        if (env.is_status_probe or env.is_action_request) and recipients != [env.to]:
+            kind = "status probe" if env.is_status_probe else "action request"
+            reason = f"{kind} requires a direct recipient"
             self._refuse(reason, node, env)
             await self._send_error(ws, key, env.id, reason)
             return

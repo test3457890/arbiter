@@ -4,6 +4,10 @@
 # category: read | diag | comms | offensive
 # risk:     none (no prompt) | low (one click) | high (click + second confirm)
 # needs_target: true means the target must be inside scope.yaml targets
+# needs_path:   true means every path must be inside scope.yaml read_roots
+#
+# The receiving node uses the risk written here. The risk a sender puts on a
+# request is ignored.
 
 actions:
   status_probe:
@@ -22,19 +26,22 @@ actions:
     category: read
     risk: low
     needs_target: false
-    description: "Read one file on this machine and send a short excerpt."
+    needs_path: true
+    description: "Read the first 1200 bytes of one file under read_roots and send them."
+    # request body: {"path": "C:/lab/notes.txt"}   (absolute path)
 
   run_readonly_diag:
     category: diag
     risk: low
     needs_target: false
     description: "Run a fixed read-only diagnostic (ipconfig /all, netsh wlan show interfaces, ip a)."
+    # request body: {"name": "ipconfig"}   (one of: ipconfig, wlan, ip_addr)
 
   lab_scan:
     category: offensive
     risk: high
     needs_target: true
-    description: "Port scan an in-scope lab host. Lab mode only."
+    description: "Port scan an in-scope lab host. Lab mode only. Planned: no client executor yet."
 
 hard_blocks:
   services:

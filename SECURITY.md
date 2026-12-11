@@ -13,6 +13,8 @@ do not control.
 - **Log truncation.** The hash chain catches edits and deletions in the middle. It cannot
   catch a deleted tail or a full rewrite unless the last hash is copied somewhere else.
 - **Hub binds 127.0.0.1 by default.** Binding to a lab IP prints a warning.
+- **Action output is not encrypted.** `read_file` excerpts and diagnostic output
+  are redacted and capped, but travel over plain WebSocket until TLS (D03).
 
 Full list: [docs/threat-model.md](docs/threat-model.md).
 

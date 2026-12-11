@@ -60,7 +60,8 @@ In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do
 | `arbiter policy-check ROLE ACTION --target X` | ask the policy engine |
 | `arbiter kill` / `arbiter unkill` | freeze or unfreeze the hub |
 
-Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/status`, `/quit`.
+Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/status`,
+`/do ACTION JSON` (action request), `/quit`.
 
 ### Policy-checked status probe
 
@@ -77,6 +78,23 @@ example to `config/actions.yaml` on the receiver and set `status_probe` to
 chat's approval prompt to run the probe or `no` to decline. Policy denials and
 operator declines appear in the audit log path printed on startup.
 Run `arbiter verify-log PATH` to check that log's hash chain.
+
+### Policy-checked actions
+
+Start the receiving chat with `--respond-actions`. It answers `read_file` and
+`run_readonly_diag` requests only when its own `config/scope.yaml` allows the
+sender's role, and it asks its local operator first (both actions are
+`risk: low`). `read_file` also needs the folder listed under `read_roots`.
+From the sending chat:
+
+```text
+/do read_file {"path": "C:/lab/shared/notes.txt"}
+/do run_readonly_diag {"name": "ipconfig"}
+```
+
+The node's own data folder and config files are never readable. Every outcome
+is written to the action audit log printed on startup. Details:
+[docs/safety.md](docs/safety.md#on-the-receiving-node-client-action-gate).
 
 ## Rules
 

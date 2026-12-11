@@ -22,6 +22,7 @@ MAX_BODY = 1500
 MAX_FRAME_BYTES = 64 * 1024
 SIG_PREFIX = "hmac-sha256:"
 STATUS_PROBE = "status_probe"
+ACTION_PREFIX = "action:"
 
 MessageType = Literal[
     "chat", "task", "result", "status", "handshake", "approval_request", "approval", "error"
@@ -99,6 +100,15 @@ class Envelope(BaseModel):
     @property
     def is_status_probe(self) -> bool:
         return self.type == "status" and self.intent == STATUS_PROBE
+
+    @property
+    def is_action_request(self) -> bool:
+        """A request for a local action on the recipient: `task` with intent `action:NAME`."""
+        return self.type == "task" and self.intent.startswith(ACTION_PREFIX)
+
+    @property
+    def action_name(self) -> str:
+        return self.intent[len(ACTION_PREFIX):] if self.is_action_request else ""
 
 
 def canonical(data: dict[str, Any]) -> bytes:

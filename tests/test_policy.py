@@ -103,9 +103,47 @@ def test_hard_blocked_paths(lab, path):
     assert not lab.check("defender", "read_file", paths=[path], now=NOW).allowed
 
 
-def test_similar_path_not_blocked(lab):
-    assert lab.check("defender", "read_file", paths=[r"C:\WindowsApps\x.txt"], now=NOW).allowed
-    assert lab.check("defender", "read_file", paths=[r"C:\Users\brett\notes.txt"], now=NOW).allowed
+def test_similar_path_not_blocked():
+    eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["C:/WindowsApps", "C:/Users/brett"]}, ACTIONS)
+    assert eng.check("defender", "read_file", paths=[r"C:\WindowsApps\x.txt"], now=NOW).allowed
+    assert eng.check("defender", "read_file", paths=[r"C:\Users\brett\notes.txt"], now=NOW).allowed
+
+
+def test_read_file_denied_without_read_roots(lab):
+    d = lab.check("defender", "read_file", paths=[r"C:\Users\brett\notes.txt"], now=NOW)
+    assert not d.allowed and "outside read_roots" in d.reason
+    d = lab.check("defender", "read_file", now=NOW)
+    assert not d.allowed and d.reason == "action needs a path"
+
+
+@pytest.mark.parametrize("path", [
+    "/lab/shared-other/x.txt",       # prefix of the root name is not inside it
+    "/lab/shared/../secret.txt",     # .. is resolved before the check
+    "/lab",
+])
+def test_read_roots_boundaries(path):
+    eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["/lab/shared"]}, ACTIONS)
+    assert not eng.check("defender", "read_file", paths=[path], now=NOW).allowed
+    assert eng.check("defender", "read_file", paths=["/lab/shared/a/b.txt"], now=NOW).allowed
+
+
+def test_every_path_must_be_readable():
+    eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["/lab/shared"]}, ACTIONS)
+    d = eng.check("defender", "read_file", paths=["/lab/shared/x", "/home/u/x"], now=NOW)
+    assert not d.allowed and "/home/u/x" in d.reason
+
+
+def test_hard_block_wins_inside_read_roots():
+    eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["C:/", "/"]}, ACTIONS)
+    for path in (r"C:\Windows\win.ini", "/etc/shadow"):
+        d = eng.check("defender", "read_file", paths=[path], now=NOW)
+        assert not d.allowed and "hard-blocked" in d.reason
+
+
+def test_paths_generator_is_checked_for_blocks_and_roots():
+    eng = PolicyEngine({**LAB_SCOPE, "read_roots": ["/lab/shared"]}, ACTIONS)
+    d = eng.check("defender", "read_file", paths=(p for p in ["/home/u/x"]), now=NOW)
+    assert not d.allowed and "outside read_roots" in d.reason
 
 
 def test_hard_block_wins_over_everything(lab):

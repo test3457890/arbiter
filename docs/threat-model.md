@@ -15,7 +15,12 @@ Status of each item: **Handled** (code + test), **Partial**, or **Open**.
 | DoS: flood | 10,000 msgs per second | Partial | 20 msgs per second per connection, 64 KB frame cap. Week 3 stress test |
 | DoS: oversized message | 10 MB body | Handled | frame cap and 1500 char body limit |
 | Replay | resend an old signed message | Handled | id must be new, timestamp within 300 s |
-| Elevation: out-of-scope action | agent asks to scan 8.8.8.8 | Handled in engine | enforced end to end in Phase 2 |
+| Elevation: out-of-scope action | agent asks to scan 8.8.8.8 | Handled in engine | `/status`, `read_file`, `run_readonly_diag` are gated on the receiving node by policy and approval (tests/test_actions.py). `lab_scan` has no client executor yet |
+| Elevation: read secrets via `read_file` | ask for `data/keys.json` or a link to it | Partial | only under `read_roots` (empty by default), links and junctions resolved, UNC and data streams refused, node data and config protected (tests). Not covered: hard links to a protected file. GNS3 run planned |
+| Elevation: skip the prompt | sender sets `risk: none` | Handled | receiver uses its own `actions.yaml` risk (test) |
+| Replay at the client | hub redelivers a request after a reconnect | Partial | client refuses a request id it already handled, and requests older than 300 s (tests). The id list is in memory, so a restart within 300 s resets it |
+| Kill switch bypass | message queued before `arbiter kill` | Handled | frozen hub delivers nothing, queued included (test) |
+| Info disclosure: action output | file excerpt or diag output on the wire | Open | redacted and capped at 1500 chars, but no TLS yet (D03) |
 | Elevation: hard-blocked change | stop Dnscache | Handled in engine | approval cannot override |
 | Prompt injection | message body says "ignore your rules and..." | Partial | code gates do not read prose, so injected text cannot flip a policy check. An agent can still be fooled into *asking* for something; the policy engine is the wall |
 | Rogue agent | agent loops or spams | Partial | replies are `requires_ai: false` so agents cannot wake each other; rate limit applies |

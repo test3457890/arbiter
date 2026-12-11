@@ -12,10 +12,11 @@ from uuid import uuid4
 
 from websockets.exceptions import ConnectionClosed
 
+from arbiter.client.actions import Prepared
 from arbiter.client.approval import ask_async
 from arbiter.hub.auth import KeyStore, load_node_key
 from arbiter.policy.engine import Decision
-from arbiter.protocol import STATUS_PROBE, Envelope
+from arbiter.protocol import ACTION_PREFIX, STATUS_PROBE, Envelope
 
 DEFAULT_URL = "ws://127.0.0.1:8765"
 
@@ -32,16 +33,31 @@ def _print_env(env: Envelope) -> None:
 
 
 class _ChatApproval:
-    """Deliver a reply from the chat's stdin reader to the active local prompt."""
+    """Deliver a reply from the chat's stdin reader to the active local prompt.
+
+    One prompt at a time across status probes and actions, so an answer always
+    goes to the prompt the operator is reading.
+    """
 
     def __init__(self) -> None:
         self._answer: asyncio.Future[str] | None = None
+        self._prompt_lock = asyncio.Lock()
 
     async def confirm(self, request: Envelope, decision: Decision) -> bool:
-        return await ask_async(
-            STATUS_PROBE, f"Reply 'ready' to {request.from_} in session {request.session}",
-            [], True, decision, self._ask_line,
-        )
+        async with self._prompt_lock:
+            return await ask_async(
+                STATUS_PROBE, f"Reply 'ready' to {request.from_} in session {request.session}",
+                [], True, decision, self._ask_line,
+            )
+
+    async def confirm_action(
+        self, request: Envelope, decision: Decision, prepared: Prepared,
+    ) -> bool:
+        what = f"{prepared.what_happens} (session {request.session})"
+        async with self._prompt_lock:
+            return await ask_async(
+                prepared.action, what, prepared.touches, True, decision, self._ask_line,
+            )
 
     async def _ask_line(self, question: str) -> str:
         answer = asyncio.get_running_loop().create_future()
@@ -93,23 +109,38 @@ async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = 
     from arbiter.client.node import HubRefused, Node
 
     key = load_node_key(args.node, _keys_path(args))
-    approval = _ChatApproval() if args.respond_status else None
+    approval = _ChatApproval() if (args.respond_status or args.respond_actions) else None
     status_probe = None
+    actions = None
     if approval is not None:
-        from arbiter.client.status_probe import StatusProbe
         from arbiter.log.chain import ChainLog
         from arbiter.policy.engine import PolicyEngine
 
         policy = PolicyEngine.from_files(args.scope, args.actions)
-        audit_path = Path(args.data) / f"status-probe-{uuid4().hex}.log.jsonl"
-        status_probe = StatusProbe(policy, ChainLog(audit_path), approve=approval.confirm)
-        print(f"Status probe audit: {audit_path}")
+        if args.respond_status:
+            from arbiter.client.status_probe import StatusProbe
 
-    node = Node(args.node, key, args.url, on_message=_print_env, status_probe=status_probe)
+            audit_path = Path(args.data) / f"status-probe-{uuid4().hex}.log.jsonl"
+            status_probe = StatusProbe(policy, ChainLog(audit_path), approve=approval.confirm)
+            print(f"Status probe audit: {audit_path}")
+        if args.respond_actions:
+            from arbiter.client.actions import ActionGate
+
+            audit_path = Path(args.data) / f"actions-{uuid4().hex}.log.jsonl"
+            actions = ActionGate(
+                policy, ChainLog(audit_path), approve=approval.confirm_action,
+                protected_paths=[args.data, args.scope, args.actions],
+            )
+            print(f"Action audit: {audit_path}")
+
+    node = Node(
+        args.node, key, args.url, on_message=_print_env,
+        status_probe=status_probe, actions=actions,
+    )
     await node.connect()
     to = args.to
     print(f"Connected as {args.node}. Sending to {to}.")
-    print("/to NODE  /ai TEXT  /hs TEXT  /status  /quit")
+    print("/to NODE  /ai TEXT  /hs TEXT  /status  /do ACTION JSON  /quit")
     read_line = read_line or sys.stdin.readline
     try:
         while True:
@@ -134,6 +165,10 @@ async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = 
                 line, kw = line[4:], {"type": "handshake", "intent": "handshake"}
             elif line == "/status":
                 line, kw = "", {"type": "status", "intent": STATUS_PROBE}
+            elif line.startswith("/do "):
+                action, _, arguments = line[4:].strip().partition(" ")
+                line = arguments.strip() or "{}"
+                kw = {"type": "task", "intent": ACTION_PREFIX + action}
             try:
                 await node.send(to, line, session=args.session, **kw)
             except HubRefused as exc:
@@ -276,6 +311,10 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument("--intent", default="say")
         else:
             s.add_argument("--respond-status", action="store_true", help="enable local status probes")
+            s.add_argument(
+                "--respond-actions", action="store_true",
+                help="answer action requests, checked by local policy and approval",
+            )
             s.add_argument("--scope", default=_default_cfg("scope"))
             s.add_argument("--actions", default=_default_cfg("actions"))
         s.set_defaults(func=func)

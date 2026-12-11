@@ -16,6 +16,7 @@ from typing import Any, Self
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
+from arbiter.client.actions import ActionGate
 from arbiter.client.status_probe import StatusProbe
 from arbiter.protocol import (
     MAX_FRAME_BYTES,
@@ -39,12 +40,14 @@ class Node:
     def __init__(
         self, node_id: str, key: bytes, url: str, on_message: Handler | None = None, *,
         status_probe: StatusProbe | None = None,
+        actions: ActionGate | None = None,
     ):
         self.id = node_id
         self.key = key
         self.url = url
         self.on_message = on_message
         self._status_probe = status_probe
+        self._actions = actions
         self.ws: ClientConnection | None = None
         self._acks: dict[str, asyncio.Future[str]] = {}
         self._reader: asyncio.Task[None] | None = None
@@ -106,7 +109,11 @@ class Node:
                         self.errors.append(info)
                 elif kind == "deliver" and frame.get("envelope"):
                     env = Envelope.model_validate(frame["envelope"])
-                    if self.on_message is not None or (self._status_probe and env.is_status_probe):
+                    if (
+                        self.on_message is not None
+                        or (self._status_probe and env.is_status_probe)
+                        or (self._actions and env.is_action_request)
+                    ):
                         t = asyncio.create_task(self._dispatch(env, frame.get("sender_role")))
                         self._tasks.add(t)
                         t.add_done_callback(self._tasks.discard)
@@ -123,6 +130,12 @@ class Node:
             body = await self._status_probe.respond(env, self.id, sender_role)
             await self.send(
                 env.from_, body, type="result", intent=STATUS_PROBE,
+                session=env.session, reply_to=env.id,
+            )
+        elif env.is_action_request and self._actions is not None:
+            body = await self._actions.respond(env, self.id, sender_role)
+            await self.send(
+                env.from_, body, type="result", intent=env.intent,
                 session=env.session, reply_to=env.id,
             )
         elif self.on_message is not None:

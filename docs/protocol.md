@@ -48,6 +48,23 @@ the receiving chat prompts its local operator before running it. Policy denials
 and operator declines are recorded in the receiver's hash-chained audit log
 before it replies.
 
+## Action requests
+
+A request for a local action on another node is `type: task` with
+`intent: action:NAME`, sent to one node (not a role or broadcast). The body is a
+JSON object with only that action's fields:
+
+| Action | Body |
+|---|---|
+| `read_file` | `{"path": "C:/lab/shared/notes.txt"}` (absolute) |
+| `run_readonly_diag` | `{"name": "ipconfig"}` (`ipconfig`, `wlan` or `ip_addr`) |
+
+The hub adds `sender_role` to the signed delivery frame, as for status probes.
+A client started with `--respond-actions` runs the checks in
+[safety.md](safety.md#on-the-receiving-node-client-action-gate) and replies
+`type: result` with the same intent and `reply_to` set. The reply body starts
+with `ok: `, `denied: ` or `error: `. In chat, `/do ACTION JSON` sends a request.
+
 ## Session start
 
 1. Client sends `type: status, intent: register, to: hub`, signed.
@@ -66,6 +83,10 @@ before it replies.
 | id seen before | `replay` |
 | `task` with intent `attack...` and no `DEFENDER READY` handshake in session | `no DEFENDER READY handshake` |
 | unknown recipient | `no recipients` |
+| status probe or action request not sent to one node | `... requires a direct recipient` |
+
+While the kill switch file exists the hub also delivers nothing, including
+messages queued before the freeze.
 
 ## Wake rule
 

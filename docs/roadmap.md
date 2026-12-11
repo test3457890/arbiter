@@ -4,7 +4,7 @@
 |---|---|---|
 | 0 | Scaffold, docs, schema, configs, policy engine, log chain, CI | Built |
 | 1 | Hub + client on localhost, signed messages, store, CLI chat, wake stub | Built |
-| 2 | Client policy and approval, rogue-node tests, stress runs | In progress. `/status` policy and approval [verified in GNS3](stress-test.md#two-node-gns3-status-approval-test). |
+| 2 | Client policy and approval, rogue-node tests, stress runs | In progress. `/status` policy and approval [verified in GNS3](stress-test.md#two-node-gns3-status-approval-test). `read_file` and `run_readonly_diag` gated on the client, proven by automated tests (not yet run in GNS3). Rogue-node tests and stress runs planned. |
 | 3 | Compressor in the message path, rolling summary, usage meter, 3-place backups | Planned |
 | 4 | Ollama dispatcher (router, summarizer, second reviewer), 50-case test set | Planned |
 | 5 | Cloud AI adapters, purple-lab mode, StudyGOAT and Rescue Link pilots | Planned |

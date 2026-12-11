@@ -7,6 +7,7 @@ window:
   end: null
 lab_mode: false          # offensive actions only allowed when true
 targets: []              # list of {cidr: "..."} or {host: "..."}
+read_roots: []           # folders read_file may read from, e.g. "C:/lab/shared"
 roles: {}                # role name -> list of action names from actions.yaml
 
 # For the status probe test, set authorized_by and a current UTC window in
@@ -26,6 +27,8 @@ roles: {}                # role name -> list of action names from actions.yaml
 # targets:
 #   - cidr: "10.10.0.0/24"     # GNS3 lab switch
 #   - host: "lab-victim-1"
+# read_roots:
+#   - "C:/lab/shared"
 # roles:
 #   defender: [read_file, run_readonly_diag, send_message]
 #   attacker: [send_message, lab_scan]

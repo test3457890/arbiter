@@ -2,7 +2,8 @@
 
 Order (first match wins):
   unknown action, hard block, role not allowed, no authorizer, outside window,
-  offensive without lab mode, target out of scope. Otherwise allowed.
+  offensive without lab mode, target out of scope, path outside read_roots.
+  Otherwise allowed.
 
 The engine never resolves DNS and never reads message prose. It only compares
 structured fields against what a human wrote in scope.yaml and actions.yaml.
@@ -11,6 +12,7 @@ structured fields against what a human wrote in scope.yaml and actions.yaml.
 from __future__ import annotations
 
 import ipaddress
+import os
 import posixpath
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -52,6 +54,19 @@ def normalize_path(p: str) -> str:
     return s.rstrip("/") or "/"
 
 
+def normalize_allowed_path(p: str) -> str:
+    """Like normalize_path for allow lists, but keeps case where the OS is case-sensitive.
+
+    Case folding is safe for block lists (it blocks more). For allow lists it would
+    allow more on Linux, so case is kept there.
+    """
+    s = p.replace("\\", "/").strip()
+    if os.name == "nt":
+        s = s.lower()
+    s = posixpath.normpath(s) if s else s
+    return s.rstrip("/") or "/"
+
+
 class PolicyEngine:
     def __init__(self, scope: dict[str, Any] | None, actions: dict[str, Any] | None):
         scope = scope or {}
@@ -71,6 +86,9 @@ class PolicyEngine:
                 self.networks.append(ipaddress.ip_network(str(t["cidr"]), strict=False))
             elif "host" in t:
                 self.hosts.add(str(t["host"]).strip().lower())
+        self.read_roots = [
+            normalize_allowed_path(str(p)) for p in scope.get("read_roots") or [] if str(p).strip()
+        ]
         self.actions: dict[str, dict[str, Any]] = dict(actions.get("actions") or {})
         blocks = actions.get("hard_blocks") or {}
         self.blocked_services = {str(s).lower() for s in blocks.get("services") or []}
@@ -103,6 +121,10 @@ class PolicyEngine:
         p = normalize_path(path)
         return any(p == b or p.startswith(b + "/") for b in self.blocked_paths)
 
+    def path_readable(self, path: str) -> bool:
+        p = normalize_allowed_path(path)
+        return any(p == r or p.startswith(r.rstrip("/") + "/") for r in self.read_roots)
+
     def check(
         self,
         role: str,
@@ -115,6 +137,8 @@ class PolicyEngine:
         spec = self.actions.get(action)
         if spec is None:
             return _deny(f"action '{action}' is not in the allowlist")
+        paths = [str(p) for p in paths]  # used twice below, so never a one-shot iterator
+        services = [str(s) for s in services]
 
         for s in services:
             if str(s).lower() in self.blocked_services:
@@ -142,6 +166,13 @@ class PolicyEngine:
                 return _deny("action needs a target")
             if not self.target_in_scope(target):
                 return _deny(f"target '{target}' is out of scope")
+
+        if spec.get("needs_path"):
+            if not paths:
+                return _deny("action needs a path")
+            for p in paths:
+                if not self.path_readable(p):
+                    return _deny(f"path '{p}' is outside read_roots")
 
         risk = spec.get("risk", "high")
         return Decision(
