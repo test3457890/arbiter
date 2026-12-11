@@ -50,6 +50,11 @@ sender VM at `192.0.2.11` used two registered identities with different roles.
 The VMs shared one direct link. There was no internet uplink, and both guests
 had no IPv4 or IPv6 default route.
 
+The receiver's local scope set an authorizer and a current UTC time window.
+It kept `lab_mode: false` and set `roles: {operator: [status_probe]}`. The `guest`
+role had no grant. This is the setup described in the commented example in
+[`scope.example.yaml`](../config/scope.example.yaml).
+
 | Check | Observed result |
 |---|---|
 | `/status` from the authorized `operator` role | `ready` |
@@ -57,5 +62,25 @@ had no IPv4 or IPv6 default route.
 | Receiver audit log | One `action_denied` entry for `status_probe`, attributed to `denied-sender` |
 | `arbiter verify-log` on the receiver audit log | Passed for the one-entry hash chain |
 
-The receiver stalled during its first boot. Both VMs were restored and
-snapshotted before the successful retry. Both were stopped after verification.
+The receiver's serial output captured this audit event.
+
+```json
+{
+  "event": "action_denied",
+  "action": "status_probe",
+  "id": "6b51bb89-5403-4240-8fd1-346ac88cd5bc",
+  "from": "denied-sender",
+  "to": "receiver",
+  "session": "default",
+  "reason": "role 'guest' may not use 'status_probe'"
+}
+```
+
+The sender console captured the denial text. The
+[automated regression test](../tests/test_hub.py) compares the audit event ID
+directly with the denied request ID.
+
+On the first attempt, the receiver stalled at `Loading essential drivers`
+before the test harness started. Both VMs were restored, configured with one
+vCPU and two SATA ports, and snapshotted before the successful retry. Both were
+stopped after verification.
