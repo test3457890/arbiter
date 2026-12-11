@@ -94,8 +94,9 @@ Its ID matches the receiver's audit event above.
 ```
 
 Both records were recovered from a copy of the stopped receiver's disk after
-replaying the filesystem journal on the copy. The hub log verified with ten
-entries, and the receiver audit log verified with one entry. The
+replaying the filesystem journal on the copy. Rechecking the recovered logs
+with `arbiter verify-log` printed `OK: ok, 10 lines` for `hub.log.jsonl` and
+`OK: ok, 1 lines` for the receiver audit log. The
 [automated regression test](../tests/test_hub.py#L72) also checks the ID match.
 
 On the first attempt, the receiver stalled at `Loading essential drivers`
