@@ -18,9 +18,9 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - DONE  T11 Run the hub and two nodes in GNS3 with no uplink. [Test results](docs/stress-test.md#two-node-gns3-functional-test)
 
 ## Decisions for Brett
-- TODO  D01 License. Proposal: MIT (simple, compatible with all current deps).
-- TODO  D02 Ed25519 per-node keys instead of shared HMAC secrets (before real hardware).
-- TODO  D03 TLS for lab traffic (before real hardware).
+- DONE  D01 License. Brett decided 2026-12-11: no license yet (all rights reserved). No LICENSE file until he chooses.
+- DONE  D02 Ed25519 per-node keys instead of shared HMAC secrets. Approved by Brett 2026-12-11 (built in T15).
+- DONE  D03 TLS for lab traffic. Approved by Brett 2026-12-11 (built in T15).
 
 ## Phase 2 (Week 2, in progress)
 - DONE  Status probe checks client policy and writes denials to a hash-chained audit log
@@ -35,7 +35,11 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - TODO  Chaos under load: hub restart mid-run, malformed and oversized messages.
 
 ## Planned device rollout
-- TODO  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
+- DOING T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
+  - DONE  Per-node Ed25519 keys: each node signs with its own private key, the hub holds only public keys, hub frames signed with the hub's own key and addressed to one node. Proven by automated tests (`tests/test_keys.py`, `tests/test_auth.py`, `tests/test_cli.py`, updated hub and rogue tests).
+  - TODO  TLS with a pinned hub certificate.
+  - TODO  Guided enrollment for a new machine.
+  - TODO  Update the GNS3 lab harness to the new key files before the next GNS3 run.
 - TODO  T16 After T15 is complete, pilot on the owner's own machines first, on an isolated network.
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
 

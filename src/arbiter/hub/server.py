@@ -13,12 +13,14 @@ from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from arbiter.hub.auth import KeyStore
+from arbiter.hub.auth import KeyStore, load_or_create_hub_key
 from arbiter.hub.store import Store
+from arbiter.keys import public_hex
 from arbiter.log.chain import ChainLog
 from arbiter.protocol import MAX_FRAME_BYTES, Envelope, make_frame, parse, parse_ts, verify
 
@@ -33,6 +35,9 @@ class Hub:
         self.data.mkdir(parents=True, exist_ok=True)
         self.host, self.port = host, port
         self.keys = KeyStore(self.data / "keys.json")
+        self._private_key = load_or_create_hub_key(self.data)
+        self.public_key = self._private_key.public_key()
+        self.public_hex = public_hex(self.public_key)
         self.store = Store(self.data / "hub.db")
         self.log = ChainLog(self.data / "hub.log.jsonl")
         self.kill_file = self.data / "KILL"
@@ -74,9 +79,9 @@ class Hub:
             "id": env.id if env else None, "from": env.from_ if env else None,
         })
 
-    async def _send_error(self, ws, node_key: bytes, ref: str | None, info: str) -> None:
+    async def _send_error(self, ws, node: str, ref: str | None, info: str) -> None:
         try:
-            await ws.send(make_frame("error", node_key, ref=ref, info=info))
+            await ws.send(make_frame("error", self._private_key, node=node, ref=ref, info=info))
         except ConnectionClosed:
             pass
 
@@ -99,14 +104,15 @@ class Hub:
 
     async def _deliver(self, env: Envelope, node: str) -> None:
         ws = self.conns.get(node)
-        key = self.keys.key(node)
+        key = self.keys.public(node)
         if ws is None or key is None or self._frozen():
             return  # stays pending; a frozen hub delivers nothing, queued or new
         needs_role = env.is_status_probe or env.is_action_request
         sender_role = self.keys.role(env.from_) if needs_role else None
         try:
             await ws.send(make_frame(
-                "deliver", key, ref=env.id, envelope=env, sender_role=sender_role,
+                "deliver", self._private_key, node=node, ref=env.id,
+                envelope=env, sender_role=sender_role,
             ))
             self.store.mark_delivered(env.id, node)
         except ConnectionClosed:
@@ -118,7 +124,7 @@ class Hub:
         node = await self._register(ws)
         if node is None:
             return
-        key = self.keys.key(node)
+        key = self.keys.public(node)
         assert key is not None
         stamps: deque[float] = deque()
         try:
@@ -131,7 +137,7 @@ class Hub:
                     stamps.popleft()
                 if len(stamps) > RATE_LIMIT:
                     self._refuse("rate limited", node)
-                    await self._send_error(ws, key, None, "rate limited")
+                    await self._send_error(ws, node, None, "rate limited")
                     continue
                 await self._on_message(ws, node, key, raw)
         except ConnectionClosed:
@@ -149,7 +155,7 @@ class Hub:
             self._refuse("bad or missing register", None)
             await ws.close(4000, "register first")
             return None
-        key = self.keys.key(env.from_)
+        key = self.keys.public(env.from_)
         if key is None or not verify(env, key):
             self._refuse("register: unknown node or bad signature", None, env)
             await ws.close(4001, "auth failed")
@@ -168,33 +174,35 @@ class Hub:
         if old is not None:
             await old.close(4002, "replaced by a newer connection")
         self.conns[env.from_] = ws
-        await ws.send(make_frame("registered", key, ref=env.id, info="hello " + env.from_))
+        await ws.send(make_frame(
+            "registered", self._private_key, node=env.from_, ref=env.id, info="hello " + env.from_,
+        ))
         self.log.append({"event": "register", "node": env.from_, "role": self.keys.role(env.from_)})
         return env.from_
 
-    async def _on_message(self, ws, node: str, key: bytes, raw: str | bytes) -> None:
+    async def _on_message(self, ws, node: str, key: Ed25519PublicKey, raw: str | bytes) -> None:
         try:
             env = parse(raw)
         except (ValidationError, ValueError):
             self._refuse("malformed", node)
-            await self._send_error(ws, key, None, "malformed")
+            await self._send_error(ws, node, None, "malformed")
             return
         if self._frozen():
             self._refuse("hub frozen", node, env)
-            await self._send_error(ws, key, env.id, "hub frozen (kill switch)")
+            await self._send_error(ws, node, env.id, "hub frozen (kill switch)")
             return
         if env.from_ != node:
             self._refuse("spoof: from does not match connection", node, env)
-            await self._send_error(ws, key, env.id, "from does not match connection")
+            await self._send_error(ws, node, env.id, "from does not match connection")
             return
         if not verify(env, key):
             self._refuse("bad signature", node, env)
-            await self._send_error(ws, key, env.id, "bad signature")
+            await self._send_error(ws, node, env.id, "bad signature")
             return
         problem = self._check_fresh(env)
         if problem:
             self._refuse(problem, node, env)
-            await self._send_error(ws, key, env.id, problem)
+            await self._send_error(ws, node, env.id, problem)
             return
         if (
             env.type == "task"
@@ -202,22 +210,25 @@ class Hub:
             and not self.store.defender_ready(env.session)
         ):
             self._refuse("no DEFENDER READY handshake", node, env)
-            await self._send_error(ws, key, env.id, "no DEFENDER READY handshake in session")
+            await self._send_error(ws, node, env.id, "no DEFENDER READY handshake in session")
             return
         recipients = self._recipients(env)
         if not recipients:
             self._refuse("no recipients", node, env)
-            await self._send_error(ws, key, env.id, "no recipients")
+            await self._send_error(ws, node, env.id, "no recipients")
             return
         if (env.is_status_probe or env.is_action_request) and recipients != [env.to]:
             kind = "status probe" if env.is_status_probe else "action request"
             reason = f"{kind} requires a direct recipient"
             self._refuse(reason, node, env)
-            await self._send_error(ws, key, env.id, reason)
+            await self._send_error(ws, node, env.id, reason)
             return
 
         self.store.save(env, recipients)
-        await ws.send(make_frame("ack", key, ref=env.id, info="stored"))
+        try:
+            await ws.send(make_frame("ack", self._private_key, node=node, ref=env.id, info="stored"))
+        except ConnectionClosed:
+            pass  # the sender left, but the message is stored: still log and deliver it
         self.log.append({
             "event": "routed", "id": env.id, "from": env.from_, "to": env.to,
             "session": env.session, "type": env.type, "intent": env.intent,

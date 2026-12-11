@@ -1,26 +1,27 @@
-"""Message envelope: model, validation, canonical form and HMAC-SHA256 signing.
+"""Message envelopes and hub frames with canonical JSON and Ed25519 signatures.
 
-Client to hub: a signed Envelope.
-Hub to client: a Frame dict {kind, ref, info, envelope, hub_sig}, signed with the
-receiving node's key so the client can check it came from the hub.
+Client to hub: an Envelope signed by the sending node.
+Hub to client: a frame addressed to one node and signed by the hub. Clients
+verify with the pinned hub public key and check the recipient.
 """
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from arbiter import keys
 
 NODE_ID_RE = r"^[a-z0-9][a-z0-9-]{0,62}$"
 TO_RE = r"^([a-z0-9][a-z0-9-]{0,62}|role:[a-z0-9-]{1,32}|broadcast)$"
 MAX_BODY = 1500
 MAX_FRAME_BYTES = 64 * 1024
-SIG_PREFIX = "hmac-sha256:"
+SIG_PREFIX = keys.SIG_PREFIX
 STATUS_PROBE = "status_probe"
 ACTION_PREFIX = "action:"
 
@@ -116,22 +117,18 @@ def canonical(data: dict[str, Any]) -> bytes:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def _mac(key: bytes, data: bytes) -> str:
-    return SIG_PREFIX + hmac.new(key, data, hashlib.sha256).hexdigest()
-
-
 def envelope_bytes(env: Envelope) -> bytes:
     d = env.to_dict()
     d.pop("sig", None)
     return canonical(d)
 
 
-def sign(env: Envelope, key: bytes) -> Envelope:
-    return env.model_copy(update={"sig": _mac(key, envelope_bytes(env))})
+def sign(env: Envelope, private_key: Ed25519PrivateKey) -> Envelope:
+    return env.model_copy(update={"sig": keys.sign_bytes(private_key, envelope_bytes(env))})
 
 
-def verify(env: Envelope, key: bytes) -> bool:
-    return hmac.compare_digest(env.sig, _mac(key, envelope_bytes(env)))
+def verify(env: Envelope, public_key: Ed25519PublicKey) -> bool:
+    return keys.verify_bytes(public_key, envelope_bytes(env), env.sig)
 
 
 def new_envelope(**fields: Any) -> Envelope:
@@ -154,8 +151,9 @@ class FrameError(Exception):
 
 def make_frame(
     kind: FrameKind,
-    key: bytes,
+    hub_private: Ed25519PrivateKey,
     *,
+    node: str,
     ref: str | None = None,
     info: str = "",
     envelope: Envelope | None = None,
@@ -163,17 +161,18 @@ def make_frame(
 ) -> str:
     frame: dict[str, Any] = {
         "kind": kind,
+        "node": node,
         "ref": ref,
         "info": info,
         "envelope": envelope.to_dict() if envelope else None,
     }
     if sender_role is not None:
         frame["sender_role"] = sender_role
-    frame["hub_sig"] = _mac(key, canonical(frame))
+    frame["hub_sig"] = keys.sign_bytes(hub_private, canonical(frame))
     return json.dumps(frame, ensure_ascii=False)
 
 
-def open_frame(raw: str | bytes, key: bytes) -> dict[str, Any]:
+def open_frame(raw: str | bytes, hub_public: Ed25519PublicKey, node: str) -> dict[str, Any]:
     try:
         frame = json.loads(raw)
     except (ValueError, TypeError) as exc:
@@ -181,6 +180,8 @@ def open_frame(raw: str | bytes, key: bytes) -> dict[str, Any]:
     if not isinstance(frame, dict) or "hub_sig" not in frame:
         raise FrameError("frame has no hub_sig")
     sig = frame.pop("hub_sig")
-    if not isinstance(sig, str) or not hmac.compare_digest(sig, _mac(key, canonical(frame))):
+    if not keys.verify_bytes(hub_public, canonical(frame), sig):
         raise FrameError("bad hub signature")
+    if frame.get("node") != node:
+        raise FrameError("frame is for another node")
     return frame

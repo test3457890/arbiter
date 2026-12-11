@@ -13,6 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Self
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
@@ -38,12 +39,15 @@ class HubRefused(Exception):
 
 class Node:
     def __init__(
-        self, node_id: str, key: bytes, url: str, on_message: Handler | None = None, *,
+        self, node_id: str, private_key: Ed25519PrivateKey, url: str,
+        on_message: Handler | None = None, *,
+        hub_public: Ed25519PublicKey,
         status_probe: StatusProbe | None = None,
         actions: ActionGate | None = None,
     ):
         self.id = node_id
-        self.key = key
+        self.private_key = private_key
+        self.hub_public = hub_public
         self.url = url
         self.on_message = on_message
         self._status_probe = status_probe
@@ -57,10 +61,11 @@ class Node:
 
     async def connect(self, timeout: float = 10) -> None:
         self.ws = await connect(self.url, max_size=MAX_FRAME_BYTES)
-        reg = sign(new_envelope(from_=self.id, to="hub", type="status", intent="register"), self.key)
+        reg = new_envelope(from_=self.id, to="hub", type="status", intent="register")
+        reg = sign(reg, self.private_key)
         await self.ws.send(reg.to_json())
         raw = await asyncio.wait_for(self.ws.recv(), timeout=timeout)
-        frame = open_frame(raw, self.key)
+        frame = open_frame(raw, self.hub_public, self.id)
         if frame["kind"] != "registered":
             raise HubRefused(frame.get("info") or "register failed")
         if frame.get("ref") != reg.id:
@@ -93,9 +98,9 @@ class Node:
         try:
             async for raw in self.ws:
                 try:
-                    frame = open_frame(raw, self.key)
+                    frame = open_frame(raw, self.hub_public, self.id)
                 except FrameError:
-                    self.bad_frames += 1  # not from the hub, ignore
+                    self.bad_frames += 1
                     continue
                 kind, ref = frame.get("kind"), frame.get("ref")
                 if kind == "ack" and ref in self._acks:
@@ -149,7 +154,7 @@ class Node:
     async def send_envelope(self, env: Envelope, timeout: float = 10) -> Envelope:
         if self.ws is None:
             raise ConnectionError("not connected")
-        signed = sign(env, self.key)
+        signed = sign(env, self.private_key)
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._acks[signed.id] = fut
         try:

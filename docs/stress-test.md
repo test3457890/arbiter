@@ -338,6 +338,11 @@ What this shows and does not show:
   the sender counted it as failed, so a sender that retries could deliver it
   twice. None of the seven recorded runs hit this (stored not acked: 0). Not
   handled yet.
+- Found later (during T15a, 2026-12-11) by the same check: when the ack failed
+  because the sender had just disconnected, the hub skipped the `routed` log
+  entry and the immediate delivery for that stored message (it was delivered
+  later from the queue). Fixed in `hub/server.py`; the small chaos run then
+  passed 25 times out of 25.
 - Latency, CPU and memory are for the hub and all clients together in one
   process and one event loop, so they rise with node count partly because the
   clients compete with the hub. They are not hub-only numbers and say nothing

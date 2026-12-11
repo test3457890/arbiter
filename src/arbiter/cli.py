@@ -1,4 +1,6 @@
-"""Command line: arbiter keygen | hub | chat | send | agent | verify-log | kill | unkill | policy-check."""
+"""Commands: keygen, add-node, remove-node, hub-key, hub, chat, send, agent,
+verify-log, kill, unkill and policy-check.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +16,16 @@ from websockets.exceptions import ConnectionClosed
 
 from arbiter.client.actions import Prepared
 from arbiter.client.approval import ask_async
-from arbiter.hub.auth import KeyStore, load_node_key
+from arbiter.hub.auth import (
+    HUB_IDENTITY_FILE,
+    HUB_PUBLIC_FILE,
+    KeyStore,
+    load_hub_public,
+    load_node_key,
+    load_or_create_hub_key,
+    node_key_path,
+)
+from arbiter.keys import new_private_key, public_hex, write_private_key
 from arbiter.policy.engine import Decision
 from arbiter.protocol import ACTION_PREFIX, STATUS_PROBE, Envelope
 
@@ -86,12 +97,47 @@ class _ChatApproval:
 # ---------- commands ----------
 
 def cmd_keygen(args: argparse.Namespace) -> int:
-    ks = KeyStore(_keys_path(args))
-    key = ks.generate(args.node, args.role)
-    print(f"Key for '{args.node}' (role {args.role}) saved to {_keys_path(args)}")
-    if args.show:
-        print("Copy to that node only, then set it there with:")
-        print(f'  $env:ARBITER_KEY = "{key.hex()}"')
+    try:
+        path = node_key_path(args.data, args.node)
+        key = new_private_key()
+        write_private_key(path, key, overwrite=args.force)
+    except FileExistsError:
+        print(f"Private key already exists at {path}. Use --force to replace it.", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    public = public_hex(key)
+    print(f"Private key saved to {path}")
+    print(f"Node public key: {public}")
+    print(f"arbiter add-node {args.node} --role ROLE --public {public}")
+    return 0
+
+
+def cmd_add_node(args: argparse.Namespace) -> int:
+    try:
+        KeyStore(_keys_path(args)).add(args.node, args.role, args.public, replace=args.replace)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Enrolled '{args.node}' as '{args.role}'. Restart the hub if it is running.")
+    return 0
+
+
+def cmd_remove_node(args: argparse.Namespace) -> int:
+    try:
+        KeyStore(_keys_path(args)).remove(args.node)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Removed '{args.node}'. Restart the hub if it is running.")
+    return 0
+
+
+def cmd_hub_key(args: argparse.Namespace) -> int:
+    key = load_or_create_hub_key(args.data)
+    print(f"Hub public key: {public_hex(key)}")
+    print(f"Copy {Path(args.data) / HUB_PUBLIC_FILE} to each node's data folder.")
     return 0
 
 
@@ -116,7 +162,8 @@ def cmd_hub(args: argparse.Namespace) -> int:
 async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = None) -> None:
     from arbiter.client.node import HubRefused, Node
 
-    key = load_node_key(args.node, _keys_path(args))
+    key = load_node_key(args.node, args.data)
+    hub_public = load_hub_public(args.data)
     approval = _ChatApproval() if (args.respond_status or args.respond_actions) else None
     status_probe = None
     actions = None
@@ -137,12 +184,16 @@ async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = 
             audit_path = Path(args.data) / f"actions-{uuid4().hex}.log.jsonl"
             actions = ActionGate(
                 policy, ChainLog(audit_path), approve=approval.confirm_action,
-                protected_paths=[args.data, _keys_path(args), args.scope, args.actions],
+                protected_paths=[
+                    args.data, node_key_path(args.data, args.node),
+                    Path(args.data) / HUB_IDENTITY_FILE, _keys_path(args),
+                    args.scope, args.actions,
+                ],
             )
             print(f"Action audit: {audit_path}")
 
     node = Node(
-        args.node, key, args.url, on_message=_print_env,
+        args.node, key, args.url, on_message=_print_env, hub_public=hub_public,
         status_probe=status_probe, actions=actions,
     )
     await node.connect()
@@ -198,8 +249,8 @@ def cmd_chat(args: argparse.Namespace) -> int:
 async def _send(args: argparse.Namespace) -> int:
     from arbiter.client.node import HubRefused, Node
 
-    key = load_node_key(args.node, _keys_path(args))
-    async with Node(args.node, key, args.url) as node:
+    key = load_node_key(args.node, args.data)
+    async with Node(args.node, key, args.url, hub_public=load_hub_public(args.data)) as node:
         try:
             env = await node.send(
                 args.to, args.text, type=args.type, intent=args.intent,
@@ -220,8 +271,10 @@ async def _agent(args: argparse.Namespace) -> None:
     from arbiter.agents.base import EchoStubAgent
     from arbiter.agents.runner import AgentRunner
 
-    key = load_node_key(args.node, _keys_path(args))
-    runner = AgentRunner(args.node, key, args.url, EchoStubAgent())
+    key = load_node_key(args.node, args.data)
+    runner = AgentRunner(
+        args.node, key, args.url, EchoStubAgent(), hub_public=load_hub_public(args.data),
+    )
     await runner.start()
     print(f"Agent {args.node} sleeping. Wakes only on requires_ai chat/task. Ctrl+C to stop.")
     try:
@@ -294,11 +347,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--data", default="data", help="data folder (keys, store, log)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("keygen", help="make a node key")
+    s = sub.add_parser("keygen", help="create a node private key on this node")
+    s.add_argument("node")
+    s.add_argument("--force", action="store_true", help="replace an existing private key")
+    s.set_defaults(func=cmd_keygen)
+
+    s = sub.add_parser("add-node", help="enroll a node public key on the hub")
     s.add_argument("node")
     s.add_argument("--role", required=True)
-    s.add_argument("--show", action="store_true", help="print the key to copy to that node")
-    s.set_defaults(func=cmd_keygen)
+    s.add_argument("--public", required=True, help="node public key in hex")
+    s.add_argument("--replace", action="store_true", help="replace an existing enrollment")
+    s.set_defaults(func=cmd_add_node)
+
+    s = sub.add_parser("remove-node", help="remove an enrollment from the hub")
+    s.add_argument("node")
+    s.set_defaults(func=cmd_remove_node)
+
+    sub.add_parser("hub-key", help="create or print the hub public key").set_defaults(func=cmd_hub_key)
 
     s = sub.add_parser("hub", help="run the hub")
     s.add_argument("--host", default="127.0.0.1")

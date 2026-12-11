@@ -6,6 +6,7 @@ Each test names the control it guards. If the control is removed, the test fails
 import asyncio
 import json
 import os
+import shutil
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,8 +20,9 @@ from arbiter.cli import _chat, build_parser
 from arbiter.client import actions as actions_mod
 from arbiter.client.actions import ActionError, ActionGate, Prepared, run_command
 from arbiter.client.node import HubRefused, Node
-from arbiter.hub.auth import KeyStore
+from arbiter.hub.auth import enroll_local, node_key_path
 from arbiter.hub.server import Hub
+from arbiter.keys import new_private_key, write_private_key
 from arbiter.log.chain import ChainLog, verify_chain
 from arbiter.policy.engine import Decision, PolicyEngine
 from arbiter.protocol import ACTION_PREFIX, MAX_BODY, new_envelope
@@ -552,11 +554,10 @@ def test_run_command_times_out():
 
 class Lab:
     def __init__(self, tmp_path):
-        ks = KeyStore(tmp_path / "keys.json")
         self.keys = {
-            "node-a": ks.generate("node-a", "defender"),
-            "node-b": ks.generate("node-b", "attacker"),
-            "node-c": ks.generate("node-c", "station"),
+            "node-a": enroll_local(tmp_path, "node-a", "defender"),
+            "node-b": enroll_local(tmp_path, "node-b", "attacker"),
+            "node-c": enroll_local(tmp_path, "node-c", "station"),
         }
         self.hub = Hub(tmp_path, port=0)
 
@@ -566,7 +567,9 @@ class Lab:
 
     def node(self, name, inbox=None, **kw):
         cb = (lambda e: inbox.append(e)) if inbox is not None else None
-        return Node(name, self.keys[name], self.url, on_message=cb, **kw)
+        return Node(
+            name, self.keys[name], self.url, on_message=cb, hub_public=self.hub.public_key, **kw,
+        )
 
 
 async def settle(pred, timeout=5.0):
@@ -677,7 +680,12 @@ def test_chat_respond_actions_prompts_local_operator(tmp_path, shared, capsys):
         lab = Lab(tmp_path)
         data = tmp_path / "data"
         data.mkdir()
-        (data / "keys.json").write_text((tmp_path / "keys.json").read_text(encoding="utf-8"))
+        shutil.copyfile(tmp_path / "hub.pub", data / "hub.pub")
+        shutil.copyfile(tmp_path / "keys.json", data / "keys.json")
+        node_identity = node_key_path(data, "node-c")
+        write_private_key(node_identity, lab.keys["node-c"])
+        hub_identity = data / "hub-identity.key"
+        write_private_key(hub_identity, new_private_key())
         now = datetime.now(UTC)
         scope_path = tmp_path / "scope.yaml"
         scope_path.write_text(json.dumps({
@@ -732,6 +740,12 @@ def test_chat_respond_actions_prompts_local_operator(tmp_path, shared, capsys):
                     # only the CLI's protected paths stop this: data is inside read_roots
                     assert ia[2].body == "denied: path is protected on this node"
                     assert prompts() == 2  # never prompted for the keys file
+                    for count, path in enumerate((node_identity, hub_identity), start=4):
+                        body = json.dumps({"path": str(path)})
+                        await a.send("node-c", body, type="task", intent="action:read_file")
+                        await settle(lambda count=count: len(ia) == count)
+                        assert ia[-1].body == "denied: path is protected on this node"
+                        assert prompts() == 2
             finally:
                 stdin.put("/quit\n")
                 await receiver
@@ -746,7 +760,8 @@ def test_chat_do_command_sends_action_request(tmp_path):
         lab = Lab(tmp_path)
         data = tmp_path / "data"
         data.mkdir()
-        (data / "keys.json").write_text((tmp_path / "keys.json").read_text(encoding="utf-8"))
+        shutil.copyfile(tmp_path / "hub.pub", data / "hub.pub")
+        write_private_key(node_key_path(data, "node-a"), lab.keys["node-a"])
         await lab.hub.start()
         try:
             ic = []

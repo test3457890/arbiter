@@ -10,6 +10,11 @@ dist/
 
 # runtime data: keys, message store, logs
 data/
+*.key
+*.pem
+hub.pub
+invite.json
+join-*.json
 *.db
 *.log.jsonl
 

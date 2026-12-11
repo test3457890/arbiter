@@ -22,8 +22,9 @@ from websockets.exceptions import ConnectionClosed, ConnectionClosedError
 from arbiter.client import actions as actions_mod
 from arbiter.client.actions import ActionGate
 from arbiter.client.node import HubRefused, Node
-from arbiter.hub.auth import KeyStore
+from arbiter.hub.auth import enroll_local
 from arbiter.hub.server import RATE_LIMIT, Hub
+from arbiter.keys import new_private_key
 from arbiter.log.chain import ChainLog, verify_chain
 from arbiter.policy.engine import PolicyEngine
 from arbiter.protocol import (
@@ -55,12 +56,11 @@ class Lab:
 
     def __init__(self, tmp_path):
         self.tmp = tmp_path
-        ks = KeyStore(tmp_path / "keys.json")
         self.keys = {
-            "node-a": ks.generate("node-a", "defender"),
-            "rogue": ks.generate("rogue", "attacker"),
-            "station": ks.generate("station", "station"),
-            "insider": ks.generate("insider", "defender"),
+            "node-a": enroll_local(tmp_path, "node-a", "defender"),
+            "rogue": enroll_local(tmp_path, "rogue", "attacker"),
+            "station": enroll_local(tmp_path, "station", "station"),
+            "insider": enroll_local(tmp_path, "insider", "defender"),
         }
         self.hub = Hub(tmp_path, port=0)
 
@@ -70,7 +70,9 @@ class Lab:
 
     def node(self, name, inbox=None, **kw):
         cb = (lambda e: inbox.append(e)) if inbox is not None else None
-        return Node(name, self.keys[name], self.url, on_message=cb, **kw)
+        return Node(
+            name, self.keys[name], self.url, on_message=cb, hub_public=self.hub.public_key, **kw,
+        )
 
 
 class CountingApprover:
@@ -130,7 +132,9 @@ def test_spoof_register_with_wrong_key_does_not_kick_real_node(tmp_path):
         try:
             async with lab.node("node-a", inbox), lab.node("insider") as insider:
                 with pytest.raises(ConnectionClosedError, match="4001"):
-                    await Node("node-a", b"x" * 32, lab.url).connect()
+                    await Node(
+                        "node-a", new_private_key(), lab.url, hub_public=lab.hub.public_key,
+                    ).connect()
                 # the real node-a is still the registered connection and still gets mail
                 await insider.send("node-a", "still you?")
                 await settle(lambda: len(inbox) == 1)
@@ -147,7 +151,9 @@ def test_spoof_unknown_node_cannot_register(tmp_path):
         await lab.hub.start()
         try:
             with pytest.raises(ConnectionClosedError, match="4001"):
-                await Node("ghost", b"g" * 32, lab.url).connect()
+                await Node(
+                    "ghost", new_private_key(), lab.url, hub_public=lab.hub.public_key,
+                ).connect()
             assert "ghost" not in lab.hub.conns
         finally:
             await lab.hub.stop()
@@ -200,16 +206,20 @@ def test_spoof_first_frame_must_be_register(tmp_path):
 
 
 def test_spoof_fake_hub_cannot_complete_registration():
-    """A rogue box posing as the hub does not know the node key, so its frames fail."""
+    """A rogue hub lacks the private key matching the node's pinned public key."""
+    pinned_hub = new_private_key().public_key()
+
     async def fake_hub(ws):
-        await ws.recv()
-        await ws.send(make_frame("registered", b"wrong-key" * 4, info="hello"))
+        reg = json.loads(await ws.recv())
+        await ws.send(make_frame(
+            "registered", new_private_key(), node="node-a", ref=reg["id"], info="hello",
+        ))
         await asyncio.sleep(1)
 
     async def go():
         async with serve(fake_hub, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
-            node = Node("node-a", b"k" * 32, f"ws://127.0.0.1:{port}")
+            node = Node("node-a", new_private_key(), f"ws://127.0.0.1:{port}", hub_public=pinned_hub)
             with pytest.raises(FrameError):
                 await node.connect()
             if node.ws is not None:
@@ -220,8 +230,11 @@ def test_spoof_fake_hub_cannot_complete_registration():
 
 def test_spoof_replayed_registered_frame_from_old_session_refused():
     """A correctly signed 'registered' frame captured earlier does not answer a new register."""
-    key = b"k" * 32
-    old = make_frame("registered", key, ref="00000000-0000-4000-8000-0000000000aa", info="hello")
+    hub_key = new_private_key()
+    old = make_frame(
+        "registered", hub_key, node="station", ref="00000000-0000-4000-8000-0000000000aa",
+        info="hello",
+    )
 
     async def replaying_hub(ws):
         await ws.recv()
@@ -231,7 +244,10 @@ def test_spoof_replayed_registered_frame_from_old_session_refused():
     async def go():
         async with serve(replaying_hub, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
-            node = Node("station", key, f"ws://127.0.0.1:{port}")
+            node = Node(
+                "station", new_private_key(), f"ws://127.0.0.1:{port}",
+                hub_public=hub_key.public_key(),
+            )
             with pytest.raises(HubRefused, match="does not match this register"):
                 await node.connect()
             assert node._reader is None
@@ -242,7 +258,7 @@ def test_spoof_replayed_registered_frame_from_old_session_refused():
 
 def test_spoof_forged_delivery_with_fake_sender_role_is_ignored(tmp_path):
     """Deliveries not signed by the hub, or with sender_role changed after signing, never reach the gate."""
-    key = b"k" * 32
+    hub_key = new_private_key()
     approver = CountingApprover(True)
     gate, shared, audit = make_gate(tmp_path, approver)
     forged = new_envelope(
@@ -250,15 +266,18 @@ def test_spoof_forged_delivery_with_fake_sender_role_is_ignored(tmp_path):
         body=json.dumps({"path": str(shared / "notes.txt")}),
     )
     signed_as_attacker = json.loads(make_frame(
-        "deliver", key, ref=forged.id, envelope=forged, sender_role="attacker",
+        "deliver", hub_key, node="station", ref=forged.id, envelope=forged, sender_role="attacker",
     ))
     signed_as_attacker["sender_role"] = "defender"  # changed after the hub signed it
 
     async def mitm_hub(ws):
         reg = json.loads(await ws.recv())
-        await ws.send(make_frame("registered", key, ref=reg["id"], info="hello"))  # genuine
         await ws.send(make_frame(
-            "deliver", b"attacker-key-xx" * 2, ref=forged.id, envelope=forged, sender_role="defender",
+            "registered", hub_key, node="station", ref=reg["id"], info="hello",
+        ))
+        await ws.send(make_frame(
+            "deliver", new_private_key(), node="station", ref=forged.id,
+            envelope=forged, sender_role="defender",
         ))
         await ws.send(json.dumps(signed_as_attacker))
         await asyncio.sleep(2)
@@ -266,7 +285,10 @@ def test_spoof_forged_delivery_with_fake_sender_role_is_ignored(tmp_path):
     async def go():
         async with serve(mitm_hub, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
-            node = Node("station", key, f"ws://127.0.0.1:{port}", actions=gate)
+            node = Node(
+                "station", new_private_key(), f"ws://127.0.0.1:{port}",
+                hub_public=hub_key.public_key(), actions=gate,
+            )
             await node.connect()
             try:
                 await settle(lambda: node.bad_frames == 2)
@@ -288,7 +310,7 @@ def test_spoof_tampered_body_refused_and_not_delivered(tmp_path):
         inbox = []
         try:
             async with lab.node("rogue") as rogue, lab.node("node-a", inbox):
-                env = sign(new_envelope(from_="rogue", to="node-a", body="benign"), rogue.key)
+                env = sign(new_envelope(from_="rogue", to="node-a", body="benign"), rogue.private_key)
                 tampered = env.model_copy(update={"body": "something else"})
                 with pytest.raises(HubRefused, match="bad signature"):
                     await _send_presigned(rogue, tampered)
@@ -417,7 +439,7 @@ def test_replay_with_stale_or_future_timestamp_refused(tmp_path, shift_s):
                 ts = (datetime.now(UTC) + timedelta(seconds=shift_s)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
                 env = new_envelope(from_="rogue", to="station", body="late").model_copy(update={"ts": ts})
                 with pytest.raises(HubRefused, match="stale or future timestamp"):
-                    await _send_presigned(rogue, sign(env, rogue.key))
+                    await _send_presigned(rogue, sign(env, rogue.private_key))
                 await asyncio.sleep(0.2)
                 assert inbox == []
         finally:
@@ -442,7 +464,7 @@ def test_replay_after_hub_restart_refused(tmp_path):
         await hub2.start()
         try:
             url = f"ws://127.0.0.1:{hub2.port}"
-            async with Node("node-a", lab.keys["node-a"], url) as a2:
+            async with Node("node-a", lab.keys["node-a"], url, hub_public=hub2.public_key) as a2:
                 with pytest.raises(HubRefused, match="replay"):
                     await _send_presigned(a2, captured)
         finally:
@@ -468,7 +490,7 @@ def test_flood_is_rate_limited_and_does_not_starve_others(tmp_path):
             ):
                 acked = []
                 for i in range(total):
-                    e = sign(new_envelope(from_="rogue", to="station", body=f"spam {i}"), rogue.key)
+                    e = sign(new_envelope(from_="rogue", to="station", body=f"spam {i}"), rogue.private_key)
                     fut = asyncio.get_running_loop().create_future()
                     rogue._acks[e.id] = fut
                     acked.append(fut)
@@ -538,7 +560,7 @@ def test_flood_while_frozen_stores_nothing(tmp_path):
                 before = lab.hub.store.counts()["messages"]
                 (tmp_path / "KILL").write_text("x")
                 for i in range(RATE_LIMIT):
-                    e = sign(new_envelope(from_="rogue", to="station", body=f"x{i}"), rogue.key)
+                    e = sign(new_envelope(from_="rogue", to="station", body=f"x{i}"), rogue.private_key)
                     await rogue.ws.send(e.to_json())
                 await settle(lambda: rogue.errors.count("hub frozen (kill switch)") == RATE_LIMIT)
                 assert lab.hub.store.counts()["messages"] == before

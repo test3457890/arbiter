@@ -81,7 +81,7 @@ def peak_memory_mb() -> float | None:
 
 async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | None) -> dict:
     from arbiter.client.node import HubRefused, Node
-    from arbiter.hub.auth import KeyStore
+    from arbiter.hub.auth import enroll_local
     from arbiter.hub.server import Hub
     from arbiter.log.chain import verify_chain
 
@@ -94,10 +94,8 @@ async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | Non
     )
 
     with tempfile.TemporaryDirectory() as tmp:
-        ks = KeyStore(Path(tmp) / "keys.json")
         names = [f"sim-{i}" for i in range(1, nodes + 1)]
-        for n in names:
-            ks.generate(n, "sim")
+        keys = {n: enroll_local(tmp, n, "sim") for n in names}
         hub = Hub(tmp, port=0)
         await hub.start()
         url = f"ws://127.0.0.1:{hub.port}"
@@ -117,7 +115,10 @@ async def run(nodes: int, messages: int, rate: float, kill: int, seed: int | Non
                     latencies.append((time.perf_counter() - t0) * 1000)
             return on_msg
 
-        clients = {n: Node(n, ks.key(n), url, on_message=handler_for(n)) for n in names}
+        clients = {
+            n: Node(n, keys[n], url, on_message=handler_for(n), hub_public=hub.public_key)
+            for n in names
+        }
         for c in clients.values():
             await c.connect()
 

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosedError
 
 from arbiter.agents.base import AgentAdapter, EchoStubAgent
@@ -16,11 +17,12 @@ from arbiter.cli import _chat, build_parser
 from arbiter.client import status_probe
 from arbiter.client.node import HubRefused, Node
 from arbiter.client.status_probe import StatusProbe
-from arbiter.hub.auth import KeyStore
+from arbiter.hub.auth import enroll_local
 from arbiter.hub.server import Hub
+from arbiter.keys import new_private_key
 from arbiter.log.chain import ChainLog, verify_chain
 from arbiter.policy.engine import PolicyEngine
-from arbiter.protocol import STATUS_PROBE, Envelope, new_envelope, sign
+from arbiter.protocol import SIG_PREFIX, STATUS_PROBE, Envelope, new_envelope, open_frame, sign
 
 
 def run(coro):
@@ -30,12 +32,11 @@ def run(coro):
 class Lab:
     def __init__(self, tmp_path):
         self.tmp = tmp_path
-        ks = KeyStore(tmp_path / "keys.json")
         self.keys = {
-            "node-a": ks.generate("node-a", "defender"),
-            "node-b": ks.generate("node-b", "attacker"),
-            "node-c": ks.generate("node-c", "defender"),
-            "agent-1": ks.generate("agent-1", "agent"),
+            "node-a": enroll_local(tmp_path, "node-a", "defender"),
+            "node-b": enroll_local(tmp_path, "node-b", "attacker"),
+            "node-c": enroll_local(tmp_path, "node-c", "defender"),
+            "agent-1": enroll_local(tmp_path, "agent-1", "agent"),
         }
         self.hub = Hub(tmp_path, port=0)
 
@@ -45,7 +46,9 @@ class Lab:
 
     def node(self, name, inbox=None):
         cb = (lambda e: inbox.append(e)) if inbox is not None else None
-        return Node(name, self.keys[name], self.url, on_message=cb)
+        return Node(
+            name, self.keys[name], self.url, on_message=cb, hub_public=self.hub.public_key,
+        )
 
 
 async def settle(pred, timeout=3.0):
@@ -86,6 +89,7 @@ def test_status_probe_policy_denial_never_runs_and_is_audited(tmp_path):
         try:
             responder = Node(
                 "node-c", lab.keys["node-c"], lab.url,
+                hub_public=lab.hub.public_key,
                 status_probe=StatusProbe(policy, ChainLog(audit_path)),
             )
             with patch.object(
@@ -257,14 +261,16 @@ def test_broadcast_and_role_routing(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        ia, ib, ic = [], [], []
+        ia, ib, ic, iagent = [], [], [], []
         async with lab.node("node-a", ia) as a, lab.node("node-b", ib) as b, \
-                lab.node("node-c", ic):
+                lab.node("node-c", ic), lab.node("agent-1", iagent):
             await b.send("role:defender", "to defenders")
             await settle(lambda: len(ia) == 1 and len(ic) == 1)
+            await asyncio.sleep(0.2)
             assert ib == []
+            assert iagent == []  # role 'agent' is not 'defender'
             await a.send("broadcast", "to all")
-            await settle(lambda: len(ib) == 1 and len(ic) == 2)
+            await settle(lambda: len(ib) == 1 and len(ic) == 2 and len(iagent) == 1)
             assert len(ia) == 1  # sender does not get its own broadcast
         await lab.hub.stop()
     run(go())
@@ -290,7 +296,7 @@ def test_register_with_wrong_key_rejected(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        bad = Node("node-a", b"z" * 32, lab.url)
+        bad = Node("node-a", new_private_key(), lab.url, hub_public=lab.hub.public_key)
         with pytest.raises(ConnectionClosedError, match="4001.*auth failed"):
             await bad.connect()
         await lab.hub.stop()
@@ -302,7 +308,7 @@ def test_unregistered_node_rejected(tmp_path):
         lab = Lab(tmp_path)
         await lab.hub.start()
         with pytest.raises(ConnectionClosedError, match="4001.*auth failed"):
-            await Node("intruder", b"z" * 32, lab.url).connect()
+            await Node("intruder", new_private_key(), lab.url, hub_public=lab.hub.public_key).connect()
         await lab.hub.stop()
     run(go())
 
@@ -383,7 +389,7 @@ def test_rate_limit(tmp_path):
         await lab.hub.start()
         async with lab.node("node-a") as a, lab.node("node-b"):
             for _ in range(40):
-                e = sign(new_envelope(from_="node-a", to="node-b", body="flood"), a.key)
+                e = sign(new_envelope(from_="node-a", to="node-b", body="flood"), a.private_key)
                 await a.ws.send(e.to_json())
             await settle(lambda: "rate limited" in a.errors)
         await lab.hub.stop()
@@ -394,7 +400,9 @@ def test_wake_on_message_agent(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        runner = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent())
+        runner = AgentRunner(
+            "agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent(), hub_public=lab.hub.public_key,
+        )
         await runner.start()
         inbox = []
         async with lab.node("node-a", inbox) as a:
@@ -428,7 +436,9 @@ def test_agent_recovers_after_adapter_exception(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        runner = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, FailOnceAdapter())
+        runner = AgentRunner(
+            "agent-1", lab.keys["agent-1"], lab.url, FailOnceAdapter(), hub_public=lab.hub.public_key,
+        )
         inbox = []
         try:
             await runner.start()
@@ -456,12 +466,16 @@ def test_agent_recovers_after_adapter_exception(tmp_path):
 def test_two_agents_cannot_loop(tmp_path):
     async def go():
         lab = Lab(tmp_path)
-        KeyStore(tmp_path / "keys.json").generate("agent-2", "agent")
-        lab.keys["agent-2"] = KeyStore(tmp_path / "keys.json").key("agent-2")
+        lab.keys["agent-2"] = enroll_local(tmp_path, "agent-2", "agent")
+        await lab.hub.stop()
         lab.hub = Hub(tmp_path, port=0)  # reload keys
         await lab.hub.start()
-        r1 = AgentRunner("agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent())
-        r2 = AgentRunner("agent-2", lab.keys["agent-2"], lab.url, EchoStubAgent())
+        r1 = AgentRunner(
+            "agent-1", lab.keys["agent-1"], lab.url, EchoStubAgent(), hub_public=lab.hub.public_key,
+        )
+        r2 = AgentRunner(
+            "agent-2", lab.keys["agent-2"], lab.url, EchoStubAgent(), hub_public=lab.hub.public_key,
+        )
         await r1.start()
         await r2.start()
         # agent-1 asks agent-2 a real question; agent-2 replies with a result; no more wakes
@@ -479,12 +493,56 @@ def test_hub_frames_signed_per_node(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        # a raw client that does not know node-a's key cannot validate frames meant for node-a
+        # The client pins the hub public key and verifies the intended recipient.
         async with connect(lab.url) as ws:
             reg = sign(new_envelope(from_="node-a", to="hub", type="status", intent="register"),
                        lab.keys["node-a"])
             await ws.send(reg.to_json())
-            frame = json.loads(await ws.recv())
-            assert frame["kind"] == "registered" and frame["hub_sig"].startswith("hmac-sha256:")
+            raw = await ws.recv()
+            frame = json.loads(raw)
+            assert frame["kind"] == "registered" and frame["hub_sig"].startswith(SIG_PREFIX)
+            assert open_frame(raw, lab.hub.public_key, "node-a")["ref"] == reg.id
         await lab.hub.stop()
+    run(go())
+
+
+def test_node_ignores_genuine_delivery_relayed_to_wrong_recipient(tmp_path):
+    async def go():
+        lab = Lab(tmp_path)
+        await lab.hub.start()
+        inbox = []
+        try:
+            async with lab.node("node-c") as sender:
+                async with connect(lab.url) as capture:
+                    reg = new_envelope(from_="node-a", to="hub", type="status", intent="register")
+                    await capture.send(sign(reg, lab.keys["node-a"]).to_json())
+                    registered = open_frame(await capture.recv(), lab.hub.public_key, "node-a")
+                    assert registered["kind"] == "registered"
+                    sent = await sender.send("node-a", "intended for node-a")
+                    captured = await capture.recv()
+                    frame = open_frame(captured, lab.hub.public_key, "node-a")
+                    assert frame["kind"] == "deliver" and frame["ref"] == sent.id
+
+                async def relaying_hub(ws):
+                    async with connect(lab.url) as upstream:
+                        await upstream.send(await ws.recv())
+                        await ws.send(await upstream.recv())  # node-b's real registration reply
+                        await ws.send(captured)
+                        await ws.send(await upstream.recv())  # node-b's real delivery
+                        await ws.wait_closed()
+
+                async with serve(relaying_hub, "127.0.0.1", 0) as proxy:
+                    port = proxy.sockets[0].getsockname()[1]
+                    receiver = Node(
+                        "node-b", lab.keys["node-b"], f"ws://127.0.0.1:{port}",
+                        on_message=inbox.append, hub_public=lab.hub.public_key,
+                    )
+                    async with receiver:
+                        valid = await sender.send("node-b", "intended for node-b")
+                        await settle(lambda: any(env.id == valid.id for env in inbox))
+                        assert receiver.bad_frames == 1
+                        assert inbox == [valid]
+        finally:
+            await lab.hub.stop()
+
     run(go())

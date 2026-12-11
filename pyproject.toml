@@ -9,11 +9,12 @@ description = "Prototype hub for short signed messages between people, machines 
 readme = "README.md"
 requires-python = ">=3.12"
 # Licenses (verify on PyPI before any release): websockets BSD-3-Clause,
-# pydantic MIT, PyYAML MIT.
+# pydantic MIT, PyYAML MIT, cryptography Apache-2.0 OR BSD-3-Clause.
 dependencies = [
   "websockets>=14",
   "pydantic>=2.11",
   "PyYAML>=6",
+  "cryptography>=44",
 ]
 
 [project.optional-dependencies]

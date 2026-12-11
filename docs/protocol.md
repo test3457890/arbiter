@@ -20,24 +20,30 @@ Code: `src/arbiter/protocol.py`.
   "reply_to": null,
   "requires_ai": false,
   "risk": "none | low | high",
-  "sig": "hmac-sha256:HEX"
+  "sig": "ed25519:HEX"
 }
 ```
 
 - `reply_to` is new (not in the master prompt). It links a result to its request.
 - Node ids: lowercase letters, digits, dashes, max 63 chars.
-- Signature: HMAC-SHA256 over the canonical JSON of every field except `sig`
-  (sorted keys, no spaces, UTF-8).
+- The sending node signs the canonical JSON of every field except `sig`
+  (sorted keys, no spaces, UTF-8) with its Ed25519 private key. The hub verifies
+  the signature with the public key enrolled for the sender. The wire format is
+  `ed25519:` followed by the 64-byte signature in hex.
 
 ## Frames (hub to client)
 
 ```json
-{"kind": "registered | ack | deliver | error", "ref": "envelope id or null",
- "info": "short text", "envelope": {...} or null, "hub_sig": "hmac-sha256:HEX"}
+{"kind": "registered | ack | deliver | error", "node": "node-b",
+ "ref": "envelope id or null", "info": "short text",
+ "envelope": {...} or null, "hub_sig": "ed25519:HEX"}
 ```
 
-`hub_sig` is signed with the receiving node's own key, so each client can check
-that a frame came from the hub.
+The hub signs the canonical JSON of every field except `hub_sig` with its
+own Ed25519 private key. Each node verifies with the hub public key pinned in
+`data/hub.pub` (or supplied as `ARBITER_HUB_KEY`). The signed `node` field is
+the intended recipient's ID. A node rejects a frame for any other node, even
+with a valid hub signature.
 
 For `status/status_probe` deliveries, the hub adds `sender_role` from its node
 registry before signing the frame. A client started with `--respond-status`
@@ -69,8 +75,9 @@ with `ok: `, `denied: ` or `error: `. In chat, `/do ACTION JSON` sends a request
 
 1. Client sends `type: status, intent: register, to: hub`, signed.
 2. Hub replies `registered` with `ref` set to the register envelope's id, then sends any
-   queued messages. The client refuses a `registered` frame whose `hub_sig` fails or whose
-   `ref` is not its own register id, so an old captured reply cannot be replayed.
+   queued messages. The client checks the hub signature, the recipient ID, and that
+   the `ref` matches its current register ID. A captured reply from an earlier
+   registration fails the reference check.
 
 ## Hub checks (in order)
 

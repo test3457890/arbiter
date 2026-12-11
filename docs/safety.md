@@ -33,8 +33,9 @@ ignored. Policy is checked again after the operator answers.
   reading and the read is refused if it changed after approval.
 - `read_roots` is enforced for `read_file` by the client itself, so an older
   `actions.yaml` without `needs_path` cannot widen reads. On Linux a backslash
-  in a path is refused. The keys file is protected both as named and as the file
-  it points to if it is a link. Peer chat text is printed with control
+  in a path is refused. The node private key, hub identity key and hub enrollment
+  file are protected at their configured paths and at any link targets.
+  Peer chat text is printed with control
   characters escaped, so it cannot redraw or fake the approval prompt.
 - Known limits: hard links to a protected file are not detected; the list of
   handled request ids lives in memory, so a node restarted within 300 s could

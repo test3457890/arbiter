@@ -8,8 +8,9 @@ import pytest
 from websockets.exceptions import ConnectionClosed
 
 from arbiter.client.node import Node
-from arbiter.hub.auth import KeyStore
+from arbiter.hub.auth import enroll_local
 from arbiter.hub.server import Hub
+from arbiter.keys import new_private_key
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("simulate_clients", ROOT / "tools/simulate_clients.py")
@@ -35,15 +36,14 @@ def test_simulate_small_run_passes_criteria(kill):
 def test_failed_send_leaves_no_dangling_ack(tmp_path):
     """A send on a dropped connection must not leave an ack future that errors unread."""
     async def go():
-        ks = KeyStore(tmp_path / "keys.json")
-        a, b = ks.generate("node-a", "sim"), ks.generate("node-b", "sim")
-        del b
+        a = enroll_local(tmp_path, "node-a", "sim")
+        enroll_local(tmp_path, "node-b", "sim")
         hub = Hub(tmp_path, port=0)
         await hub.start()
         unread = []
         asyncio.get_running_loop().set_exception_handler(lambda _l, ctx: unread.append(ctx))
         try:
-            node = Node("node-a", a, f"ws://127.0.0.1:{hub.port}")
+            node = Node("node-a", a, f"ws://127.0.0.1:{hub.port}", hub_public=hub.public_key)
             await node.connect()
             await node.ws.close()
             with pytest.raises((ConnectionClosed, ConnectionError)):
@@ -65,7 +65,9 @@ def test_ack_error_set_while_send_is_in_flight_is_marked_read():
     async def go():
         unread = []
         asyncio.get_running_loop().set_exception_handler(lambda _l, ctx: unread.append(ctx))
-        node = Node("node-a", b"k" * 32, "ws://unused")
+        node = Node(
+            "node-a", new_private_key(), "ws://unused", hub_public=new_private_key().public_key(),
+        )
 
         class RacingSocket:
             async def send(self, _raw):

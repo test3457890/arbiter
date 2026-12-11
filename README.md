@@ -18,13 +18,28 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Make keys for a hub and two nodes (stored in `data/keys.json`, git-ignored):
+Create the hub identity and generate each node's private key locally. The commands
+below use one machine for a lab. On separate machines, run `hub-key` on the hub
+and `keygen` on each node.
 
 ```powershell
-arbiter keygen node-a --role defender
-arbiter keygen node-b --role attacker
-arbiter keygen agent-1 --role agent
+arbiter hub-key
+arbiter keygen node-a
+arbiter keygen node-b
+arbiter keygen agent-1
 ```
+
+On the hub, run the `add-node` command printed by each `keygen`. Replace `ROLE`
+with `defender` for node-a, `attacker` for node-b, and `agent` for agent-1.
+Each command enrolls that node's public key in `data/keys.json`. Restart a
+running hub after changing enrollment.
+
+Copy the hub's `data/hub.pub` to each node's data folder over a trusted channel.
+Nodes use that copy to verify hub frames. On one machine with one data folder,
+the file is already in place. Keep each node's `data/node-keys/NODE.key` on its
+node and `data/hub-identity.key` on the hub. All these files are under the
+git-ignored `data/` directory. A hub upgrading from shared secrets must move
+its old `keys.json` aside and re-enroll every node.
 
 Start the hub (localhost only by default):
 
@@ -51,7 +66,10 @@ In a chat window, `/to agent-1` then `/ai hello` wakes the agent. Plain lines do
 
 | Command | What it does |
 |---|---|
-| `arbiter keygen NODE --role ROLE` | make a node key |
+| `arbiter keygen NODE [--force]` | create a node private key and print its public key and enrollment command |
+| `arbiter add-node NODE --role ROLE --public HEX [--replace]` | enroll a node public key on the hub |
+| `arbiter remove-node NODE` | remove a node enrollment from the hub |
+| `arbiter hub-key` | create the hub identity if needed and print its public key |
 | `arbiter hub` | run the hub |
 | `arbiter chat NODE --to PEER` | interactive chat |
 | `arbiter send NODE --to PEER "text"` | send one message and exit |

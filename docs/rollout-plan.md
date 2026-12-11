@@ -15,9 +15,12 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 
 - T14: local stress runs at 2, 6, 12 and 20 nodes on one machine, also with clients dropped and reconnected mid-run. Zero acknowledged messages lost, hub log chain intact, no errors (recorded results in docs/stress-test.md). GNS3 runs with 10 to 20 nodes and 50 nodes are not run yet.
 
+- T15 part 1 (D02, approved 2026-12-11): per-node Ed25519 keys. Each node signs with its own private key, kept only in its own data folder. The hub stores only public keys and roles and signs its frames with its own key, and each frame names the one node it is for. Proven by automated tests; disabling any of 10 key controls makes a test fail (mutation check). Not yet run in GNS3 (the lab harness still uses the old key files).
+
 ## In progress
 
-- Nothing. Waiting at Gate A (D01, D02, D03) before T15.
+- T15 part 2: TLS with a pinned hub certificate (D03, approved 2026-12-11). Then part 3, guided enrollment.
+- D01 license: Brett chose no license yet (2026-12-11). No LICENSE file is added.
 
 ## Planned, not built
 
@@ -28,7 +31,7 @@ Order of work. Each step waits for the one before it.
 | 1 | Finish T12 for real actions beyond `/status` | Built (automated tests and GNS3). `lab_scan` executor planned |
 | 2 | T13 rogue node tests: spoof, replay, flood, out-of-scope requests | Built (automated tests) |
 | 3 | T14 stress runs at 2, 6, 12 and 20 nodes | Built (local runs recorded). GNS3 and 50 nodes planned |
-| 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | Planned |
+| 4 | T15 per-node Ed25519 keys, TLS, and guided enrollment for a new machine (D02, D03) | In progress. Ed25519 keys built (automated tests). TLS and enrollment planned |
 | 5 | T16 pilot on the owner's own machines, on an isolated network, after T15 | Planned |
 | 6 | T17 security review, with blockers resolved, before inviting friends to opt in | Planned |
 | 7 | T18 StudyGOAT tutoring pilot, T19 two-PC Rescue Link pilot with local approval | Planned |
@@ -37,9 +40,10 @@ Where steps 7 sits relative to steps 5 and 6 is not decided yet.
 
 ## Known limits today
 
-- Nodes share HMAC secrets, so the hub holds every key and could forge a message.
-- No TLS, so lab traffic is readable on the wire.
-- The keys file is stored in plain text.
+- Recipients trust the hub's signed frame and do not check the sender's own Ed25519 signature, so whoever holds the hub identity key could still hand a node a forged message (it would not verify in the hub's store).
+- No TLS yet, so lab traffic is readable on the wire, and someone on the wire could replay a captured hub frame to the same node (frames carry no timestamp, and chat deliveries have no duplicate check).
+- `remove-node` takes effect at the next hub restart; a removed node that is already connected stays connected until then.
+- Node private keys and the hub identity key are plain hex files, protected only by file permissions. Changing enrollment needs a hub restart. There is no key revocation list beyond `remove-node`.
 - Policy and approval cover `/status`, `read_file` and `run_readonly_diag`. `lab_scan` has no client executor yet.
 - File excerpts and diagnostic output travel over plain WebSocket until TLS (D03).
 - Rate limit is per connection, so it resets when a node reconnects. Registration has no rate limit of its own, and register ids are still stored while the hub is frozen.

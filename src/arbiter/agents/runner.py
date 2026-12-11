@@ -6,6 +6,8 @@ type=result, requires_ai=false, so two agents can never wake each other in a loo
 
 from __future__ import annotations
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
 from arbiter.agents.base import AgentAdapter, load_rulebook
 from arbiter.client.node import Node
 from arbiter.protocol import MAX_BODY, Envelope
@@ -18,9 +20,14 @@ def should_wake(env: Envelope) -> bool:
 
 
 class AgentRunner:
-    def __init__(self, node_id: str, key: bytes, url: str, adapter: AgentAdapter):
+    def __init__(
+        self, node_id: str, private_key: Ed25519PrivateKey, url: str, adapter: AgentAdapter, *,
+        hub_public: Ed25519PublicKey,
+    ):
         self.adapter = adapter
-        self.node = Node(node_id, key, url, on_message=self._on_message)
+        self.node = Node(
+            node_id, private_key, url, on_message=self._on_message, hub_public=hub_public,
+        )
         self.rulebook = load_rulebook()
         self.wakes = 0
         self.skipped = 0
