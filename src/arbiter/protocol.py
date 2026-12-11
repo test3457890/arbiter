@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,14 +30,14 @@ FrameKind = Literal["registered", "ack", "deliver", "error"]
 
 
 def now_rfc3339() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def parse_ts(value: str) -> datetime:
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamp must include a timezone (use Z)")
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def _check_uuid(value: str) -> str:

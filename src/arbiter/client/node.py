@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from typing import Any, Awaitable, Callable
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any, Self
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
@@ -24,6 +26,7 @@ from arbiter.protocol import (
 )
 
 Handler = Callable[[Envelope], Awaitable[None] | None]
+logger = logging.getLogger(__name__)
 
 
 class HubRefused(Exception):
@@ -54,18 +57,19 @@ class Node:
         self._reader = asyncio.create_task(self._read_loop())
 
     async def close(self) -> None:
-        if self.ws is not None:
-            await self.ws.close()
-        if self._reader is not None:
-            self._reader.cancel()
-            try:
-                await self._reader
-            except (asyncio.CancelledError, Exception):
-                pass
-        for t in list(self._tasks):
-            t.cancel()
+        try:
+            if self.ws is not None:
+                await self.ws.close()
+            if self._reader is not None:
+                self._reader.cancel()
+                (result,) = await asyncio.gather(self._reader, return_exceptions=True)
+                if isinstance(result, Exception):
+                    logger.warning("Node reader failed during shutdown (%s)", type(result).__name__)
+        finally:
+            for task in list(self._tasks):
+                task.cancel()
 
-    async def __aenter__(self) -> Node:
+    async def __aenter__(self) -> Self:
         await self.connect()
         return self
 

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -9,7 +9,7 @@ from arbiter.policy.engine import PolicyEngine
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIONS = yaml.safe_load((ROOT / "config/actions.example.yaml").read_text(encoding="utf-8"))
-NOW = datetime(2026, 12, 20, 15, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
 
 LAB_SCOPE = {
     "authorized_by": "Brett, test lab",

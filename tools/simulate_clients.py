@@ -17,14 +17,16 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from websockets.exceptions import ConnectionClosed
 
-from arbiter.client.node import Node  # noqa: E402
-from arbiter.hub.auth import KeyStore  # noqa: E402
-from arbiter.hub.server import Hub  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
 async def run(nodes: int, messages: int, rate: float) -> int:
+    from arbiter.client.node import HubRefused, Node
+    from arbiter.hub.auth import KeyStore
+    from arbiter.hub.server import Hub
+
     with tempfile.TemporaryDirectory() as tmp:
         ks = KeyStore(Path(tmp) / "keys.json")
         names = [f"sim-{i}" for i in range(1, nodes + 1)]
@@ -61,7 +63,7 @@ async def run(nodes: int, messages: int, rate: float) -> int:
                 try:
                     await c.send(random.choice(peers), tag, session="sim")
                     acked += 1
-                except Exception:
+                except (ConnectionClosed, HubRefused, OSError):
                     refused += 1
                 if delay:
                     await asyncio.sleep(delay)

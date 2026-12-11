@@ -6,7 +6,7 @@ on top. A hard-blocked or out-of-scope action never reaches this prompt.
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from arbiter.policy.engine import Decision
 

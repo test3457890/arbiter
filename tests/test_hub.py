@@ -2,10 +2,11 @@
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosedError
 
 from arbiter.agents.base import EchoStubAgent
 from arbiter.agents.runner import AgentRunner
@@ -134,7 +135,7 @@ def test_register_with_wrong_key_rejected(tmp_path):
         lab = Lab(tmp_path)
         await lab.hub.start()
         bad = Node("node-a", b"z" * 32, lab.url)
-        with pytest.raises(Exception):
+        with pytest.raises(ConnectionClosedError, match="4001.*auth failed"):
             await bad.connect()
         await lab.hub.stop()
     run(go())
@@ -144,7 +145,7 @@ def test_unregistered_node_rejected(tmp_path):
     async def go():
         lab = Lab(tmp_path)
         await lab.hub.start()
-        with pytest.raises(Exception):
+        with pytest.raises(ConnectionClosedError, match="4001.*auth failed"):
             await Node("intruder", b"z" * 32, lab.url).connect()
         await lab.hub.stop()
     run(go())
@@ -158,7 +159,7 @@ def test_replay_and_stale_refused(tmp_path):
             sent = await a.send("node-b", "once")
             with pytest.raises(HubRefused, match="replay"):
                 await a.send_envelope(sent)
-            old = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime(
+            old = (datetime.now(UTC) - timedelta(minutes=10)).strftime(
                 "%Y-%m-%dT%H:%M:%S.%fZ")
             with pytest.raises(HubRefused, match="stale"):
                 await a.send_envelope(new_envelope(from_="node-a", to="node-b", ts=old))

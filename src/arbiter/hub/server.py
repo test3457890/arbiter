@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -81,7 +81,7 @@ class Hub:
             pass
 
     def _check_fresh(self, env: Envelope) -> str | None:
-        age = abs((datetime.now(timezone.utc) - parse_ts(env.ts)).total_seconds())
+        age = abs((datetime.now(UTC) - parse_ts(env.ts)).total_seconds())
         if age > TS_WINDOW_S:
             return "stale or future timestamp"
         if self.store.has(env.id):
@@ -141,7 +141,7 @@ class Hub:
         try:
             raw = await asyncio.wait_for(ws.recv(), timeout=REGISTER_TIMEOUT_S)
             env = parse(raw)
-        except (asyncio.TimeoutError, ValidationError, ValueError, ConnectionClosed):
+        except (TimeoutError, ValidationError, ValueError, ConnectionClosed):
             self._refuse("bad or missing register", None)
             await ws.close(4000, "register first")
             return None

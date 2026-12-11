@@ -38,7 +38,8 @@ class AgentRunner:
         self.wakes += 1
         try:
             reply = await self.adapter.handle(env, self.rulebook)
-        except Exception as exc:  # adapter failure must not kill the runner
+        # Adapters can raise arbitrary exceptions. Return a reply without exposing their details.
+        except Exception as exc:  # noqa: BLE001
             reply = f"agent error: {type(exc).__name__}"
         await self.node.send(
             env.from_, reply[:MAX_BODY], type="result", intent="reply",

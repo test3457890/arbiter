@@ -8,6 +8,8 @@ import ipaddress
 import sys
 from pathlib import Path
 
+from websockets.exceptions import ConnectionClosed
+
 from arbiter.hub.auth import KeyStore, load_node_key
 from arbiter.protocol import Envelope
 
@@ -86,7 +88,7 @@ async def _chat(args: argparse.Namespace) -> None:
                 await node.send(to, line, session=args.session, **kw)
             except HubRefused as exc:
                 print(f"refused by hub: {exc}")
-            except Exception as exc:  # show it, keep the chat alive
+            except (ConnectionClosed, OSError, ValueError) as exc:
                 print(f"error: {exc}")
     finally:
         await node.close()

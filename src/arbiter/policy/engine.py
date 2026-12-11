@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import ipaddress
 import posixpath
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import yaml
 
@@ -40,8 +41,8 @@ def _to_utc(value: Any) -> datetime | None:
     else:
         dt = datetime.fromisoformat(str(value))
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def normalize_path(p: str) -> str:
@@ -129,7 +130,7 @@ class PolicyEngine:
 
         if self.start is None or self.end is None:
             return _deny("scope has no time window")
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now = (now or datetime.now(UTC)).astimezone(UTC)
         if not (self.start <= now <= self.end):
             return _deny("outside the authorized time window")
 
