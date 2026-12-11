@@ -108,14 +108,16 @@ stopped after verification. The cause of the initial stall remains undetermined.
 
 On 2026-12-11, all three `/status` approval cases passed on commit `1daf374`
 in the same GNS3 2.2.56.1 project used for T11. The hub and receiving client
-ran on `192.0.2.10`, and the sender ran on `192.0.2.11`. The two snapshotted
-VMs shared one direct link with no internet uplink. Both guests reported no
-IPv4 or IPv6 default route.
+ran on `192.0.2.10`, and the sender ran on `192.0.2.11`. The GNS3 topology
+showed one direct link between the snapshotted VMs and no uplink. Each guest's
+serial capture confirmed its IP address and the absence of IPv4 and IPv6
+default routes.
 
 The receiver's local config set `status_probe` to `risk: low`. Its policy
 allowed the `operator` role during the test window and denied the `guest`
-role. The test harness supplied `no` and `yes` through the receiving chat's
-local approval prompt.
+role. The receiver's serial capture shows the prompt being skipped for the
+policy denial and the harness supplying `no` and `yes` at the local prompts.
+The replies below came from the sender's console capture.
 
 | Case | Local prompt | Sender reply | Receiver audit |
 |---|---|---|---|
@@ -123,8 +125,8 @@ local approval prompt.
 | Policy allows `operator`, local approval declined | Prompted once, answered `no` | `denied: local operator declined approval` | `action_denied` |
 | Policy allows `operator`, local approval granted | Prompted once, answered `yes` | `ready` | No denial entry |
 
-The harness matched each receiver denial to the corresponding routed request
-in the hub log, including its ID, sender, recipient, and session.
+The receiver's serial capture reports the harness checks against the hub and
+receiver logs. It matched the two denials by ID, sender, recipient, and session.
 
 | Session | Hub request ID | Receiver audit check |
 |---|---|---|
@@ -132,5 +134,21 @@ in the hub log, including its ID, sender, recipient, and session.
 | `approval-decline` | `df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0` | Matched the operator decline |
 | `approval-accept` | `0091e22d-786d-4308-b9d2-9d5c90646335` | Checked that the ID had no denial entry |
 
-`arbiter verify-log` printed `OK: ok, 2 lines` for the receiver audit log and
-`OK: ok, 14 lines` for the hub log. Both VMs were stopped after verification.
+The following event payloads came from the original JSONL logs, recovered by
+replaying the filesystem journal on a copy of the stopped receiver's disk.
+For each denial, the hub's `routed` event is followed by the receiver's
+`action_denied` event.
+
+```jsonl
+{"body_excerpt":"","event":"routed","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"policy-deny","to":"receiver","type":"status"}
+{"action":"status_probe","event":"action_denied","from":"denied-sender","id":"d594626f-1af4-4662-a4da-ff49d7924753","reason":"role 'guest' may not use 'status_probe'","session":"policy-deny","to":"receiver"}
+{"body_excerpt":"","event":"routed","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","intent":"status_probe","recipients":["receiver"],"requires_ai":false,"session":"approval-decline","to":"receiver","type":"status"}
+{"action":"status_probe","event":"action_denied","from":"allowed-sender","id":"df7adff5-b00e-42ed-93a8-4bfe5f3cf8d0","reason":"local operator declined approval","session":"approval-decline","to":"receiver"}
+```
+
+During the run, the receiver's serial capture recorded `arbiter verify-log`
+outputs of `OK: ok, 2 lines` for the receiver audit log and `OK: ok, 14 lines`
+for the hub log. After both VMs stopped, `arbiter verify-log` returned
+`OK: ok, 2 lines` for the recovered receiver audit log and `OK: ok, 16 lines`
+for the recovered hub log. The final two hub entries were the receiver's
+disconnect and the hub shutdown.
