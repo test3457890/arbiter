@@ -120,7 +120,7 @@ class Node:
 
     async def _dispatch(self, env: Envelope, sender_role: object = None) -> None:
         if env.is_status_probe and self._status_probe is not None:
-            body = self._status_probe.respond(env, self.id, sender_role)
+            body = await self._status_probe.respond(env, self.id, sender_role)
             await self.send(
                 env.from_, body, type="result", intent=STATUS_PROBE,
                 session=env.session, reply_to=env.id,

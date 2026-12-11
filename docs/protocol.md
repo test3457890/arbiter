@@ -43,8 +43,10 @@ For `status/status_probe` deliveries, the hub adds `sender_role` from its node
 registry before signing the frame. A client started with `--respond-status`
 checks that role against its local policy and replies with `result/status_probe`
 linked to the request by `reply_to`. It accepts direct requests and uses no
-request body or attachments. Denials are recorded in the receiver's hash-chained
-audit log before it replies.
+request body or attachments. If policy allows the probe and requires approval,
+the receiving chat prompts its local operator before running it. Policy denials
+and operator declines are recorded in the receiver's hash-chained audit log
+before it replies.
 
 ## Session start
 

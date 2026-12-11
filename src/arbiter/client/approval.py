@@ -6,7 +6,7 @@ on top. A hard-blocked or out-of-scope action never reaches this prompt.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterator
 
 from arbiter.policy.engine import Decision
 
@@ -30,6 +30,16 @@ def render_prompt(
     return "\n".join(lines)
 
 
+def _confirmation_steps(
+    action: str, decision: Decision,
+) -> Iterator[tuple[str, Callable[[str], bool]]]:
+    yield "Approve? type yes: ", lambda answer: answer.strip().lower() == "yes"
+    if decision.needs_second_confirm:
+        yield f"Confirm again, type the action name ({action}): ", lambda answer: (
+            answer.strip() == action
+        )
+
+
 def ask(
     action: str,
     what_happens: str,
@@ -43,8 +53,26 @@ def ask(
     if not decision.needs_approval:
         return True
     print(render_prompt(action, what_happens, touches, undoable, decision))
-    if input_fn("Approve? type yes: ").strip().lower() != "yes":
+    return all(
+        accept(input_fn(question)) for question, accept in _confirmation_steps(action, decision)
+    )
+
+
+async def ask_async(
+    action: str,
+    what_happens: str,
+    touches: list[str],
+    undoable: bool,
+    decision: Decision,
+    input_fn: Callable[[str], Awaitable[str]],
+) -> bool:
+    """Use the same local prompt with input supplied by an asynchronous chat loop."""
+    if not decision.allowed:
         return False
-    if decision.needs_second_confirm:
-        return input_fn(f"Confirm again, type the action name ({action}): ").strip() == action
+    if not decision.needs_approval:
+        return True
+    print(render_prompt(action, what_happens, touches, undoable, decision), flush=True)
+    for question, accept in _confirmation_steps(action, decision):
+        if not accept(await input_fn(question)):
+            return False
     return True

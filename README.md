@@ -71,8 +71,11 @@ during the current time window. The example scope denies every request.
 
 To allow a probe, set the authorizer and time window in the receiver's local
 `config/scope.yaml` and add `status_probe` to the sender's role. The action uses
-`risk: none` in `config/actions.example.yaml`. The receiver refuses probes that
-require approval and records denials in the audit log path printed on startup.
+`risk: none` in `config/actions.example.yaml`. To try local approval, copy the
+example to `config/actions.yaml` on the receiver and set `status_probe` to
+`risk: low`. For a request allowed by policy, type `yes` in the receiving
+chat's approval prompt to run the probe or `no` to decline. Policy denials and
+operator declines appear in the audit log path printed on startup.
 Run `arbiter verify-log PATH` to check that log's hash chain.
 
 ## Rules

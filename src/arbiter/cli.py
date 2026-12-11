@@ -6,12 +6,15 @@ import argparse
 import asyncio
 import ipaddress
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
 from websockets.exceptions import ConnectionClosed
 
+from arbiter.client.approval import ask_async
 from arbiter.hub.auth import KeyStore, load_node_key
+from arbiter.policy.engine import Decision
 from arbiter.protocol import STATUS_PROBE, Envelope
 
 DEFAULT_URL = "ws://127.0.0.1:8765"
@@ -26,6 +29,34 @@ def _print_env(env: Envelope) -> None:
     if env.requires_ai:
         tag += ", ai"
     print(f"\n[{env.from_} -> {env.to} | {tag}] {env.body}", flush=True)
+
+
+class _ChatApproval:
+    """Deliver a reply from the chat's stdin reader to the active local prompt."""
+
+    def __init__(self) -> None:
+        self._answer: asyncio.Future[str] | None = None
+
+    async def confirm(self, request: Envelope, decision: Decision) -> bool:
+        return await ask_async(
+            STATUS_PROBE, f"Reply 'ready' to {request.from_} in session {request.session}",
+            [], True, decision, self._ask_line,
+        )
+
+    async def _ask_line(self, question: str) -> str:
+        answer = asyncio.get_running_loop().create_future()
+        self._answer = answer
+        try:
+            print(question, end="", flush=True)
+            return await answer
+        finally:
+            self._answer = None
+
+    def accept(self, line: str) -> bool:
+        if self._answer is None or self._answer.done():
+            return False
+        self._answer.set_result(line)
+        return True
 
 
 # ---------- commands ----------
@@ -58,19 +89,20 @@ def cmd_hub(args: argparse.Namespace) -> int:
     return 0
 
 
-async def _chat(args: argparse.Namespace) -> None:
+async def _chat(args: argparse.Namespace, read_line: Callable[[], str] | None = None) -> None:
     from arbiter.client.node import HubRefused, Node
 
     key = load_node_key(args.node, _keys_path(args))
+    approval = _ChatApproval() if args.respond_status else None
     status_probe = None
-    if args.respond_status:
+    if approval is not None:
         from arbiter.client.status_probe import StatusProbe
         from arbiter.log.chain import ChainLog
         from arbiter.policy.engine import PolicyEngine
 
         policy = PolicyEngine.from_files(args.scope, args.actions)
         audit_path = Path(args.data) / f"status-probe-{uuid4().hex}.log.jsonl"
-        status_probe = StatusProbe(policy, ChainLog(audit_path))
+        status_probe = StatusProbe(policy, ChainLog(audit_path), approve=approval.confirm)
         print(f"Status probe audit: {audit_path}")
 
     node = Node(args.node, key, args.url, on_message=_print_env, status_probe=status_probe)
@@ -78,16 +110,19 @@ async def _chat(args: argparse.Namespace) -> None:
     to = args.to
     print(f"Connected as {args.node}. Sending to {to}.")
     print("/to NODE  /ai TEXT  /hs TEXT  /status  /quit")
+    read_line = read_line or sys.stdin.readline
     try:
         while True:
-            line = await asyncio.to_thread(sys.stdin.readline)
+            line = await asyncio.to_thread(read_line)
             if not line:
                 break
             line = line.strip()
-            if not line:
-                continue
             if line == "/quit":
                 break
+            if approval is not None and approval.accept(line):
+                continue
+            if not line:
+                continue
             if line.startswith("/to "):
                 to = line[4:].strip()
                 print(f"now sending to {to}")

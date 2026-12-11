@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from queue import Queue
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,7 @@ from websockets.exceptions import ConnectionClosedError
 
 from arbiter.agents.base import AgentAdapter, EchoStubAgent
 from arbiter.agents.runner import AgentRunner
+from arbiter.cli import _chat, build_parser
 from arbiter.client import status_probe
 from arbiter.client.node import HubRefused, Node
 from arbiter.client.status_probe import StatusProbe
@@ -117,6 +119,102 @@ def test_status_probe_policy_denial_never_runs_and_is_audited(tmp_path):
                     assert allowed_inbox[0].reply_to == allowed.id
                     assert allowed_inbox[0].body == "ready"
                     probe.assert_called_once_with()
+        finally:
+            await lab.hub.stop()
+
+    run(go())
+
+
+def test_status_probe_requires_local_approval_after_policy_check(tmp_path, capsys):
+    async def go():
+        lab = Lab(tmp_path)
+        scope_path = tmp_path / "scope.yaml"
+        actions_path = tmp_path / "actions.yaml"
+        now = datetime.now(UTC)
+        scope_path.write_text(json.dumps({
+            "authorized_by": "test operator",
+            "window": {
+                "start": (now - timedelta(hours=1)).isoformat(),
+                "end": (now + timedelta(hours=1)).isoformat(),
+            },
+            "roles": {"defender": [STATUS_PROBE]},
+        }), encoding="utf-8")
+        actions_path.write_text(json.dumps({
+            "actions": {STATUS_PROBE: {"category": "diag", "risk": "low"}},
+        }), encoding="utf-8")
+        stdin = Queue()
+        output = ""
+
+        def prompt_count():
+            nonlocal output
+            output += capsys.readouterr().out
+            return output.count("Approve? type yes: ")
+
+        await lab.hub.start()
+        try:
+            args = build_parser().parse_args([
+                "--data", str(tmp_path), "chat", "node-c", "--to", "node-a",
+                "--url", lab.url, "--respond-status", "--scope", str(scope_path),
+                "--actions", str(actions_path),
+            ])
+            receiver = asyncio.create_task(_chat(args, read_line=stdin.get))
+            try:
+                await settle(lambda: "node-c" in lab.hub.conns)
+                denied_inbox, allowed_inbox = [], []
+                with patch.object(
+                    status_probe, "_probe_status", wraps=status_probe._probe_status,
+                ) as probe:
+                    async with (
+                        lab.node("node-b", denied_inbox) as denied_sender,
+                        lab.node("node-a", allowed_inbox) as allowed_sender,
+                    ):
+                        denied = await denied_sender.send(
+                            "node-c", type="status", intent=STATUS_PROBE,
+                        )
+                        await settle(lambda: len(denied_inbox) == 1)
+                        policy_reason = "role 'attacker' may not use 'status_probe'"
+                        assert denied_inbox[0].reply_to == denied.id
+                        assert denied_inbox[0].body == f"denied: {policy_reason}"
+                        assert prompt_count() == 0
+                        probe.assert_not_called()
+
+                        declined = await allowed_sender.send(
+                            "node-c", type="status", intent=STATUS_PROBE,
+                        )
+                        await settle(lambda: prompt_count() == 1)
+                        probe.assert_not_called()
+                        assert allowed_inbox == []
+                        stdin.put("no\n")
+                        await settle(lambda: len(allowed_inbox) == 1)
+                        decline_reason = "local operator declined approval"
+                        assert allowed_inbox[0].reply_to == declined.id
+                        assert allowed_inbox[0].body == f"denied: {decline_reason}"
+                        probe.assert_not_called()
+
+                        approved = await allowed_sender.send(
+                            "node-c", type="status", intent=STATUS_PROBE,
+                        )
+                        await settle(lambda: prompt_count() == 2)
+                        probe.assert_not_called()
+                        assert len(allowed_inbox) == 1
+                        stdin.put("yes\n")
+                        await settle(lambda: len(allowed_inbox) == 2)
+                        assert allowed_inbox[1].reply_to == approved.id
+                        assert allowed_inbox[1].body == "ready"
+                        probe.assert_called_once_with()
+                        assert prompt_count() == 2
+
+                (audit_path,) = tmp_path.glob("status-probe-*.log.jsonl")
+                assert verify_chain(audit_path)[0]
+                records = audit_path.read_text(encoding="utf-8").splitlines()
+                events = [json.loads(line)["event"] for line in records]
+                assert [(e["event"], e["id"], e["reason"]) for e in events] == [
+                    ("action_denied", denied.id, policy_reason),
+                    ("action_denied", declined.id, decline_reason),
+                ]
+            finally:
+                stdin.put("/quit\n")
+                await receiver
         finally:
             await lab.hub.stop()
 
