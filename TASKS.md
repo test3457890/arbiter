@@ -31,7 +31,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 
 ## Planned device rollout
 - TODO  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine.
-- TODO  T16 Pilot on the owner's own machines first, on an isolated network.
+- TODO  T16 After T15 is complete, pilot on the owner's own machines first, on an isolated network.
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
 
 ## Planned use cases

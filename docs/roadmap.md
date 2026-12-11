@@ -14,13 +14,17 @@
 1. Hub + 2 GNS3 nodes, short JSON, wake-on-message.
 2. Scope file, allowlist, approval prompt. Try to break it from a rogue node.
 3. 10 to 20 GNS3 nodes, stress test.
-4. Pilot on the owner's machines first, on an isolated switch or VLAN.
+4. Pilot on the owner's machines first, on an isolated switch or VLAN, once the [device rollout prerequisites](#device-rollout) are met.
 
 ## Device rollout
 
+Before connecting real hardware, complete T15 in [TASKS.md](../TASKS.md).
+That covers per-node Ed25519 keys, TLS, and guided enrollment. Each node keeps
+its own private key.
+
 | Milestone | Status |
 |---|---|
-| Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). Each node keeps its private key. | Planned |
+| Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). | Planned |
 | Provide a guided setup for enrolling a new machine and confirming it can connect. | Planned |
 | Try the hardened setup on the owner's machines first. | Planned |
 | Complete a security review and resolve its blockers before inviting friends to opt in. | Planned |
