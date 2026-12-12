@@ -295,6 +295,14 @@ class Receiver:
         assert self.station.out.count('[laptop -> station | chat] hello from laptop') == 1
         assert self.station.out.count('[laptop -> station | chat] after unkill') == 1
         report('TEST 2 station side: each laptop message arrived exactly once; nothing arrived while frozen')
+        # Audit gap fix (commit 5e24794): every probe is audited and every entry records the answer.
+        (status_log,) = STATION.glob('status-probe-*.log.jsonl')
+        (actions_log,) = STATION.glob('actions-*.log.jsonl')
+        status = [(e['event'], e.get('approval')) for e in events(status_log)]
+        assert status == [('action_denied', 'no'), ('action_allowed', 'yes')], status
+        acts = [(e['event'], e.get('approval')) for e in events(actions_log)]
+        assert acts == [('action_allowed', 'yes'), ('action_denied', 'not asked')], acts
+        report(f'AUDIT FIX PASS status_probe {status}; actions {acts}')
         for label, path in logs:
             dump(f'{label}LOG', path)
         report('T16 PILOT RECEIVER PASS')

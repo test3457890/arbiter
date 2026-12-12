@@ -23,7 +23,7 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 
 - T16 stage 1 (Gate B approved by Brett 2026-12-11): the owner pilot run on two isolated GNS3 VMs. Enrollment with matching safety codes, chat both ways, `status_probe` with local approval, out-of-scope denial, kill switch, wrong pin and revoke all passed (recorded lab evidence in docs/stress-test.md).
 
-- Audit gap fix after T16 stage 1: every `status_probe` request is now audited, allowed or denied (before, an approved probe wrote nothing), and every `status_probe` and action audit entry records the local operator's answer in an `approval` field (`yes`, `no`, `not asked`, or `error` when the prompt itself fails, which now denies the request with an audit entry instead of dropping it). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`); disabling any of 13 audit controls makes a test fail (mutation check). Not yet rerun in GNS3.
+- Audit gap fix after T16 stage 1: every `status_probe` request is now audited, allowed or denied (before, an approved probe wrote nothing), and every `status_probe` and action audit entry records the local operator's answer in an `approval` field (`yes`, `no`, `not asked`, or `error` when the prompt itself fails, which now denies the request with an audit entry instead of dropping it). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`); disabling any of 13 audit controls makes a test fail (mutation check). Verified in GNS3 in a rerun of stage 1 on the same isolated VMs (recorded lab evidence in docs/stress-test.md).
 
 ## Waiting for Brett
 

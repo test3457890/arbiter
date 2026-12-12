@@ -42,7 +42,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - DONE  GNS3 lab harness updated to the new keys, TLS and enrollment (`tools/gns3-pilot`), run in T16 stage 1.
 - DOING T16 Pilot on the owner's own machines first, on an isolated network. Brett approved [the pilot plan](docs/owner-pilot.md) (Gate B) on 2026-12-11.
   - DONE  Stage 1: two isolated GNS3 VMs, all 7 pilot tests passed. [Results](docs/stress-test.md#t16-owner-pilot-stage-1-gns3-vms-2026-12-11)
-  - DONE  Audit gap from stage 1 fixed: allowed `status_probe` requests are audited and every audit entry records the operator's answer (`approval`). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`); not yet rerun in GNS3.
+  - DONE  Audit gap from stage 1 fixed: allowed `status_probe` requests are audited and every audit entry records the operator's answer (`approval`). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`) and verified in GNS3 (stage 1 rerun). [Results](docs/stress-test.md#t16-stage-1-rerun-audit-fix-in-gns3-2026-12-11)
   - BLOCKED Stage 2: Brett's spare PCs on a separate switch. Needs the machine list, network, hub IP, backups, window and operators.
   - TODO  Stage 3: this PC and the other own machines, after stage 2.
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
