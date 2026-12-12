@@ -35,12 +35,15 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - TODO  Chaos under load: hub restart mid-run, malformed and oversized messages.
 
 ## Planned device rollout
-- DONE  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine. Proven by automated tests; not yet run in GNS3.
+- DONE  T15 Implement per-node Ed25519 keys and TLS (D02, D03), then provide guided setup for a new machine. Proven by automated tests and verified in GNS3 (T16 stage 1).
   - DONE  Per-node Ed25519 keys: each node signs with its own private key, the hub holds only public keys, hub frames signed with the hub's own key and addressed to one node. Proven by automated tests (`tests/test_keys.py`, `tests/test_auth.py`, `tests/test_cli.py`, updated hub and rogue tests).
   - DONE  TLS 1.3 with a pinned self-signed hub certificate, on by default; plain ws only on loopback. Proven by automated tests (`tests/test_tls.py`).
   - DONE  Guided enrollment: `invite`, `join`, `approve-join`, `check-connection`, with safety codes compared by a human on both sides. Proven by automated tests (`tests/test_enroll.py`).
-  - TODO  Update the GNS3 lab harness to the new key files before the next GNS3 run.
-- BLOCKED T16 Pilot on the owner's own machines first, on an isolated network. Waiting for Brett to approve [the pilot plan](docs/owner-pilot.md) (Gate B).
+  - DONE  GNS3 lab harness updated to the new keys, TLS and enrollment (`tools/gns3-pilot`), run in T16 stage 1.
+- DOING T16 Pilot on the owner's own machines first, on an isolated network. Brett approved [the pilot plan](docs/owner-pilot.md) (Gate B) on 2026-12-11.
+  - DONE  Stage 1: two isolated GNS3 VMs, all 7 pilot tests passed. [Results](docs/stress-test.md#t16-owner-pilot-stage-1-gns3-vms-2026-12-11)
+  - BLOCKED Stage 2: Brett's spare PCs on a separate switch. Needs the machine list, network, hub IP, backups, window and operators.
+  - TODO  Stage 3: this PC and the other own machines, after stage 2.
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.
 
 ## Planned use cases

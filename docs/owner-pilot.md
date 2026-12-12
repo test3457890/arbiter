@@ -1,7 +1,12 @@
 # Owner pilot (T16) plan
 
-Status: **planned**. Nothing here has been run on a real machine. Brett approves
-this plan (Gate B) before any real machine is touched.
+Status: **approved by Brett 2026-12-11 (Gate B)**. Stage 1 (two isolated GNS3
+VMs) passed all seven tests ([results](stress-test.md#t16-owner-pilot-stage-1-gns3-vms-2026-12-11)).
+Nothing here has been run on a real machine yet.
+
+Stages: 1) GNS3 VMs (done), 2) Brett's spare PCs on a separate switch,
+3) this PC and Brett's other own machines. Each stage starts only after the one
+before passes and Brett gives the details below.
 
 Arbiter is a lab prototype and proof of concept, not a product. The pilot uses
 only Brett's own machines, on an isolated network with no internet uplink.

@@ -372,3 +372,249 @@ the reader already set on it as read (`tests/test_simulate.py`).
 {"nodes": 12, "msgs_per_node": 50, "rate": 10.0, "kill": 3, "elapsed_s": 8.86, "acked": 568, "refused": 32, "stored": 568, "stored_not_acked": 0, "delivered": 568, "lost": 0, "wrong_recipient": 0, "reconnects": 3, "p50_ms": 65.3, "p95_ms": 103.0, "max_ms": 1087.3, "cpu_pct_one_core": 33.5, "peak_mem_mb": 53.4, "db_kb": 428.0, "store": {"messages": 583, "pending": 0}, "log_chain": "ok: ok, 600 lines", "errors": [], "problems": [], "passed": true}
 {"nodes": 20, "msgs_per_node": 50, "rate": 10.0, "kill": 5, "elapsed_s": 10.21, "acked": 955, "refused": 45, "stored": 955, "stored_not_acked": 0, "delivered": 955, "lost": 0, "wrong_recipient": 0, "reconnects": 5, "p50_ms": 94.8, "p95_ms": 134.4, "max_ms": 924.8, "cpu_pct_one_core": 40.1, "peak_mem_mb": 56.7, "db_kb": 700.0, "store": {"messages": 980, "pending": 0}, "log_chain": "ok: ok, 1007 lines", "errors": [], "problems": [], "passed": true}
 ```
+
+## T16 owner pilot, stage 1: GNS3 VMs (2026-12-11)
+
+Brett approved the owner pilot plan ([owner-pilot.md](owner-pilot.md), Gate B)
+on 2026-12-11 and chose to start with VMs. This run used the two isolated lab
+VMs: no uplink, one direct GNS3 link, no default routes (checked by the harness
+on boot). Code: commit `ce3b1e1`. Both VMs were snapshotted first
+(`post-t12-actions-evidence`), restored to the clean disk, then snapshotted
+again as `pre-t16-pilot-test`.
+
+- Receiver VM 192.0.2.10: the hub, plus node `station` (the machine that
+  receives requests and approves them locally).
+- Sender VM 192.0.2.11: node `laptop`, role `operator`.
+- Policy on `station`: `operator` may use `status_probe` and `read_file`,
+  `read_file` only inside `/opt/arbiter-pilot/shared`. `status_probe` was
+  set to risk `low` so every action needed a human `yes`.
+- No key was made outside its VM. The hub ran `hub-key`, `hub-tls` and
+  `invite`; each node ran `join`; the hub ran `approve-join`.
+- Lab stand-ins: the invite and join request crossed the isolated link over a
+  small lab-only TCP "carrier" instead of a USB stick, and each side's printed
+  safety code rode along instead of being read aloud. The scripted operator
+  typed `yes` only when the two codes matched. Prompts for `station` were
+  answered by the script (no, yes, yes). Harness and seed builder (copies of the run files, changed only by lint fixes):
+  [tools/gns3-pilot](../tools/gns3-pilot).
+
+| # | Test | Result |
+|---|---|---|
+| 1 | Enrollment | Pass. Hub and node codes matched on both sides, `check-connection` OK |
+| 2 | Chat both ways | Pass. Each laptop message reached `station` exactly once |
+| 3 | `status_probe` with approval | Pass. `no` returned the decline (audited), `yes` returned `ready` |
+| 4 | Out-of-scope request | Pass. `read_file` outside the test folder denied with no prompt, audited |
+| 5 | Kill switch | Pass. Refused with `hub frozen (kill switch)`, nothing delivered while frozen, delivered again after `unkill` |
+| 6 | Wrong pin | Pass. A copy of `laptop` with a different `hub-tls.crt` refused: TLS pin mismatch |
+| 7 | Revoke | Pass. `remove-node` plus hub restart: `check-connection` refused |
+
+Also: `read_file` in the test folder, approved, returned the file. The
+laptop's private key does not appear in its join request. Hub log (25 lines)
+and both `station` audit logs verified as unbroken hash chains.
+
+Not covered: real hardware, Windows nodes, a person at the keyboard, a real
+USB carry. Those are the next pilot stages and need Brett's machine list.
+
+Limits of this run (from the cross-check by a second model):
+
+- The safety codes crossed the same carrier as the files, so this was not an
+  out-of-band comparison. A code mismatch (answer `no`) was not exercised here;
+  the automated tests cover it.
+- The station's answers came from the script. The harness checked the prompt
+  named the right action, not every line of the prompt text.
+- Exactly-once only shows nothing was duplicated by accident; no duplicate or
+  replay was sent in this run (`tests/test_rogue.py` covers replay).
+- "No prompt" for test 4 holds because only three prompts appear in the log and
+  an unanswered prompt would have stalled the run; it is not asserted directly.
+- Test 7 removed a node that was not connected, and relied on a hub restart.
+  Removing a live node mid-session was not shown.
+- The approved `status_probe` wrote no audit entry, and no log records the
+  human's `yes` itself: the approved `read_file` shows only as
+  `action_allowed`, the declined `status_probe` as `action_denied`.
+- Hash chains were verified on the VMs themselves. A chain cannot show that
+  its last lines were cut off.
+- The hub and `station` share one VM.
+
+SHA-256 of the evidence files (in `arbiter-gns3-lab`, outside the repo):
+
+``
+76410A63C3FBCED64997CA530A7F1DD0628B3100655A1BA1F6EB2575190AE770  receiver-pilot.serial.log
+61BC852B2E5241B818ACDF4F43CA363B6DB10E302E12083FF19946EE8681431A  sender-pilot.serial.log
+2AACAF6B48D4654471A00BFD02E5CCA2E3D06FD5DD7F2F6BD5A7B327F4225832  receiver-seed-pilot.iso
+58BA044D4502530E1F8A40C2B8F35D30E9C52F4C0C7D9E115AD2756620523866  sender-seed-pilot.iso
+``
+
+### Sender serial log (ARBTEST lines)
+
+``
+ARBTEST Bootstrap sender pilot ce3b1e11c0cd6a31b1188a76d215624c400817d3
+ARBTEST imports ok, cryptography 51.0.1
+ARBTEST sender address=192.0.2.11/24, IPv4 and IPv6 default routes absent
+ARBTEST laptop join: Hub URL: wss://192.0.2.10:8765
+ARBTEST laptop join: Hub safety code: f1:c6:7d:e4:2f:6b:7e:37:2b:c1
+ARBTEST laptop join: shown code f1:c6:7d:e4:2f:6b:7e:37:2b:c1, other side said f1:c6:7d:e4:2f:6b:7e:37:2b:c1, match=True
+ARBTEST laptop join: Compare with the code from the hub. Match? Type yes: Join request saved to /opt/arbiter-pilot/laptop/join-laptop.json
+ARBTEST laptop join: Node key safety code: 6e:00:e0:f2:c6:12:82:a5:ae:0d
+ARBTEST laptop join: Carry the request to the hub's data folder and substitute the node's role for ROLE.
+ARBTEST laptop join: arbiter approve-join data/join-laptop.json --role ROLE
+ARBTEST laptop check-connection: OK. Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST TEST 1 PASS enrollment: codes matched on both sides, check-connection OK
+ARBTEST laptop: Connected as laptop. Sending to station.
+ARBTEST laptop: /to NODE  /ai TEXT  /hs TEXT  /status  /do ACTION JSON  /quit
+ARBTEST TEST 2 PASS chat both ways
+ARBTEST laptop: [station -> laptop | chat] hello from station
+ARBTEST laptop: [station -> laptop | result] denied: local operator declined approval
+ARBTEST laptop: [station -> laptop | result] ready
+ARBTEST TEST 3 PASS status_probe: declined -> refused, approved -> ready
+ARBTEST laptop: [station -> laptop | result] ok: T16 pilot test folder line one
+ARBTEST read_file in the test folder approved and returned the file
+ARBTEST laptop: [station -> laptop | result] denied: path '/opt/arbiter-pilot/private/secret.txt' is outside read_roots
+ARBTEST TEST 4 PASS out-of-scope read denied without a prompt
+ARBTEST laptop: refused by hub: hub frozen (kill switch)
+ARBTEST TEST 5 PASS kill switch: refused while frozen, delivered again after unkill
+ARBTEST fake hub-tls: Hub TLS certificate saved to /opt/arbiter-pilot/fake-hub/hub-tls.crt
+ARBTEST fake hub-tls: Hub TLS certificate SHA-256 fingerprint: d0:27:d8:32:bc:04:f1:80:f0:e9:b9:40:02:e8:6f:d3:b3:f2:20:a7:53:53:d6:a9:32:68:8f:ee:92:62:bd:c9
+ARBTEST fake hub-tls: Copy hub-tls.crt to each node's data folder. Keep hub-tls.key on the hub.
+ARBTEST wrong-pin check-connection: Error: TLS pin mismatch or certificate is invalid for this URL
+ARBTEST TEST 6 PASS a node with a different pinned certificate refuses to connect
+ARBTEST revoked check-connection: Error: node not enrolled or wrong node key
+ARBTEST TEST 7 PASS remove-node plus hub restart locks the laptop out
+ARBTEST laptop private key never left the laptop folder (not in the join request)
+ARBTEST T16 PILOT SENDER PASS
+``
+
+### Receiver serial log (ARBTEST lines, includes full hub and audit logs)
+
+``
+ARBTEST Bootstrap receiver pilot ce3b1e11c0cd6a31b1188a76d215624c400817d3
+ARBTEST imports ok, cryptography 51.0.1
+ARBTEST receiver address=192.0.2.10/24, IPv4 and IPv6 default routes absent
+ARBTEST hub-key: Hub public key: 30a6d307b219149279495dfbe8529252d4cb7b65c262477e417d657ece5deb2f
+ARBTEST hub-key: Copy /opt/arbiter-pilot/hub/hub.pub to each node's data folder.
+ARBTEST hub-tls: Hub TLS certificate saved to /opt/arbiter-pilot/hub/hub-tls.crt
+ARBTEST hub-tls: Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST hub-tls: Copy hub-tls.crt to each node's data folder. Keep hub-tls.key on the hub.
+ARBTEST invite: Invite saved to /opt/arbiter-pilot/carry/invite.json
+ARBTEST invite: Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST invite: Hub safety code: f1:c6:7d:e4:2f:6b:7e:37:2b:c1
+ARBTEST hub safety code f1:c6:7d:e4:2f:6b:7e:37:2b:c1
+ARBTEST station join: Hub URL: wss://192.0.2.10:8765
+ARBTEST station join: Hub safety code: f1:c6:7d:e4:2f:6b:7e:37:2b:c1
+ARBTEST station join: shown code f1:c6:7d:e4:2f:6b:7e:37:2b:c1, other side said f1:c6:7d:e4:2f:6b:7e:37:2b:c1, match=True
+ARBTEST station join: Compare with the code from the hub. Match? Type yes: Join request saved to /opt/arbiter-pilot/station/join-station.json
+ARBTEST station join: Node key safety code: 9c:4f:52:24:8b:5d:71:25:42:22
+ARBTEST station join: Carry the request to the hub's data folder and substitute the node's role for ROLE.
+ARBTEST station join: arbiter approve-join data/join-station.json --role ROLE
+ARBTEST station approve-join: Node: station
+ARBTEST station approve-join: Role: station
+ARBTEST station approve-join: Node key safety code: 9c:4f:52:24:8b:5d:71:25:42:22
+ARBTEST station approve-join: shown code 9c:4f:52:24:8b:5d:71:25:42:22, other side said 9c:4f:52:24:8b:5d:71:25:42:22, match=True
+ARBTEST station approve-join: Compare with the code from the node. Match? Type yes: Enrolled 'station' as 'station'. Restart the hub if it is running.
+ARBTEST hub: Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST hub: Hub on wss://192.0.2.10:8765  data: /opt/arbiter-pilot/hub  (Ctrl+C to stop)
+ARBTEST station check-connection: OK. Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST carrier request: invite 
+ARBTEST carrier request: join 
+ARBTEST approve-join: Node: laptop
+ARBTEST approve-join: Role: operator
+ARBTEST approve-join: Node key safety code: 6e:00:e0:f2:c6:12:82:a5:ae:0d
+ARBTEST approve-join: shown code 6e:00:e0:f2:c6:12:82:a5:ae:0d, other side said 6e:00:e0:f2:c6:12:82:a5:ae:0d, match=True
+ARBTEST approve-join: Compare with the code from the node. Match? Type yes: Enrolled 'laptop' as 'operator'. Restart the hub if it is running.
+ARBTEST TEST 1 hub side: laptop enrolled after the codes matched
+ARBTEST hub: Hub stopped.
+ARBTEST hub: Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST hub: Hub on wss://192.0.2.10:8765  data: /opt/arbiter-pilot/hub  (Ctrl+C to stop)
+ARBTEST hub restarted
+ARBTEST station: Status probe audit: /opt/arbiter-pilot/station/status-probe-f57c38dadcb448a3a53de8920a380aac.log.jsonl
+ARBTEST station: Action audit: /opt/arbiter-pilot/station/actions-131f70b8d89445a5831f7eaa575515de.log.jsonl
+ARBTEST station: Connected as station. Sending to laptop.
+ARBTEST station: /to NODE  /ai TEXT  /hs TEXT  /status  /do ACTION JSON  /quit
+ARBTEST carrier request: expect chat
+ARBTEST station: [laptop -> station | chat] hello from laptop
+ARBTEST carrier request: expect prompt
+ARBTEST station: ACTION REQUEST: status_probe
+ARBTEST station: What will happen: Reply 'ready' to laptop in session pilot
+ARBTEST station: Touches: nothing on disk or services
+ARBTEST station: Can it be undone: yes
+ARBTEST station: Policy: in scope
+ARBTEST prompt: ACTION REQUEST: status_probe
+ARBTEST prompt: What will happen: Reply 'ready' to laptop in session pilot
+ARBTEST prompt: Touches: nothing on disk or services
+ARBTEST prompt: Can it be undone: yes
+ARBTEST prompt: Policy: in scope
+ARBTEST prompt: Approve? type yes:
+ARBTEST LOCAL APPROVAL status_probe: scripted answer no
+ARBTEST carrier request: expect prompt
+ARBTEST station: Approve? type yes: ACTION REQUEST: status_probe
+ARBTEST station: What will happen: Reply 'ready' to laptop in session pilot
+ARBTEST station: Touches: nothing on disk or services
+ARBTEST station: Can it be undone: yes
+ARBTEST station: Policy: in scope
+ARBTEST prompt: ACTION REQUEST: status_probe
+ARBTEST prompt: What will happen: Reply 'ready' to laptop in session pilot
+ARBTEST prompt: Touches: nothing on disk or services
+ARBTEST prompt: Can it be undone: yes
+ARBTEST prompt: Policy: in scope
+ARBTEST prompt: Approve? type yes:
+ARBTEST LOCAL APPROVAL status_probe: scripted answer yes
+ARBTEST carrier request: expect prompt
+ARBTEST station: Approve? type yes: ACTION REQUEST: read_file
+ARBTEST station: What will happen: Send the first 1200 bytes of /opt/arbiter-pilot/shared/notes.txt to laptop (session pilot)
+ARBTEST station: Touches: /opt/arbiter-pilot/shared/notes.txt
+ARBTEST station: Can it be undone: yes
+ARBTEST station: Policy: in scope
+ARBTEST prompt: ACTION REQUEST: read_file
+ARBTEST prompt: What will happen: Send the first 1200 bytes of /opt/arbiter-pilot/shared/notes.txt to laptop (session pilot)
+ARBTEST prompt: Touches: /opt/arbiter-pilot/shared/notes.txt
+ARBTEST prompt: Can it be undone: yes
+ARBTEST prompt: Policy: in scope
+ARBTEST prompt: Approve? type yes:
+ARBTEST LOCAL APPROVAL read_file: scripted answer yes
+ARBTEST carrier request: kill 
+ARBTEST kill: Hub frozen. All messages refused until: arbiter unkill  (/opt/arbiter-pilot/hub/KILL)
+ARBTEST carrier request: unkill 
+ARBTEST unkill: Hub unfrozen.
+ARBTEST carrier request: expect chat
+ARBTEST station: Approve? type yes:
+ARBTEST station: [laptop -> station | chat] after unkill
+ARBTEST carrier request: revoke 
+ARBTEST remove-node: Removed 'laptop'. Restart the hub if it is running.
+ARBTEST hub: Hub stopped.
+ARBTEST hub: Hub TLS certificate SHA-256 fingerprint: f1:c6:7d:e4:2f:6b:7e:37:2b:c1:c6:c6:da:5f:91:4a:0c:db:8f:f7:79:ba:dc:09:b2:cf:8d:af:2a:0d:1b:6e
+ARBTEST hub: Hub on wss://192.0.2.10:8765  data: /opt/arbiter-pilot/hub  (Ctrl+C to stop)
+ARBTEST hub restarted
+ARBTEST carrier request: done 
+ARBTEST hub: Hub stopped.
+ARBTEST HUB VERIFY OK hub.log.jsonl: 25 lines
+ARBTEST STATION-ACTIONS VERIFY OK actions-131f70b8d89445a5831f7eaa575515de.log.jsonl: 2 lines
+ARBTEST STATION-STATUS VERIFY OK status-probe-f57c38dadcb448a3a53de8920a380aac.log.jsonl: 1 lines
+ARBTEST TEST 2 station side: each laptop message arrived exactly once; nothing arrived while frozen
+ARBTEST HUBLOG {"event": {"event": "hub_start", "host": "192.0.2.10", "port": 8765}, "hash": "82845a042b9996b4710c74e1faa2f4817cf6e93f333a0cccbf64c31749c8ef66", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 1, "ts": "2026-12-12T00:20:53.966859Z"}
+ARBTEST HUBLOG {"event": {"event": "connection_check", "node": "station"}, "hash": "7807166463577e8bd11b01986feb4f226e95dfb2b0e70986f0c923061a93e9cb", "prev": "82845a042b9996b4710c74e1faa2f4817cf6e93f333a0cccbf64c31749c8ef66", "seq": 2, "ts": "2026-12-12T00:20:57.526409Z"}
+ARBTEST HUBLOG {"event": {"event": "hub_stop"}, "hash": "a5be742f8becea333ce32d5a2dac2bc6ea82bcab5d92a6b474d35874e1f044f1", "prev": "7807166463577e8bd11b01986feb4f226e95dfb2b0e70986f0c923061a93e9cb", "seq": 3, "ts": "2026-12-12T00:21:06.752194Z"}
+ARBTEST HUBLOG {"event": {"event": "hub_start", "host": "192.0.2.10", "port": 8765}, "hash": "faaa39bdbe64ad03af46d0da0b598714ea65166e8b536b8bf2cf7f61068a3505", "prev": "a5be742f8becea333ce32d5a2dac2bc6ea82bcab5d92a6b474d35874e1f044f1", "seq": 4, "ts": "2026-12-12T00:21:08.958874Z"}
+ARBTEST HUBLOG {"event": {"event": "register", "node": "station", "role": "station"}, "hash": "46374dc9017dfa61252310b5db9b615552879660276ef22504f959eb683f433b", "prev": "faaa39bdbe64ad03af46d0da0b598714ea65166e8b536b8bf2cf7f61068a3505", "seq": 5, "ts": "2026-12-12T00:21:11.239243Z"}
+ARBTEST HUBLOG {"event": {"event": "connection_check", "node": "laptop"}, "hash": "6c54e524439cac74970c881c5a31c770d3ccac71cf23156fe7a0200302a3cb30", "prev": "46374dc9017dfa61252310b5db9b615552879660276ef22504f959eb683f433b", "seq": 6, "ts": "2026-12-12T00:21:13.411726Z"}
+ARBTEST HUBLOG {"event": {"event": "register", "node": "laptop", "role": "operator"}, "hash": "39345c9a6cbc3395b1f24e6bbc7f89d4f473ffcab42cfeb6b117b4314aecbb27", "prev": "6c54e524439cac74970c881c5a31c770d3ccac71cf23156fe7a0200302a3cb30", "seq": 7, "ts": "2026-12-12T00:21:16.075296Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "hello from laptop", "event": "routed", "from": "laptop", "id": "cef92171-2d4d-40d6-8d6e-9f28de80b8c7", "intent": "say", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "chat"}, "hash": "28bfe61432bdd2745e67a778b2abcb2a7dd3b6b1afc7ae508d64654ee370b842", "prev": "39345c9a6cbc3395b1f24e6bbc7f89d4f473ffcab42cfeb6b117b4314aecbb27", "seq": 8, "ts": "2026-12-12T00:21:16.134081Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "hello from station", "event": "routed", "from": "station", "id": "6e19e308-a820-4de7-8e16-74f1b7a78e93", "intent": "say", "recipients": ["laptop"], "requires_ai": false, "session": "default", "to": "laptop", "type": "chat"}, "hash": "77e5c0491e912ad97fb9943fe6ad23cfb5cb82e4603e070028c1922d5ab4963c", "prev": "28bfe61432bdd2745e67a778b2abcb2a7dd3b6b1afc7ae508d64654ee370b842", "seq": 9, "ts": "2026-12-12T00:21:16.225543Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "", "event": "routed", "from": "laptop", "id": "08554aff-81d6-4413-9620-6719623c80be", "intent": "status_probe", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "status"}, "hash": "b8d9d507313e1d855234138de8c73009f901efdf7bea716c1051e7c5db56915e", "prev": "77e5c0491e912ad97fb9943fe6ad23cfb5cb82e4603e070028c1922d5ab4963c", "seq": 10, "ts": "2026-12-12T00:21:16.320160Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "denied: local operator declined approval", "event": "routed", "from": "station", "id": "20e9c601-a3c9-43cc-80cd-de4b3f5e2c12", "intent": "status_probe", "recipients": ["laptop"], "requires_ai": false, "session": "pilot", "to": "laptop", "type": "result"}, "hash": "8e0d3da4d5cf7ce446687806524a89d6d420262f12d28edeb4fd45de61199b84", "prev": "b8d9d507313e1d855234138de8c73009f901efdf7bea716c1051e7c5db56915e", "seq": 11, "ts": "2026-12-12T00:21:16.536035Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "", "event": "routed", "from": "laptop", "id": "d41de92a-21df-4df0-9c90-705414413927", "intent": "status_probe", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "status"}, "hash": "19a71eff4ed552e8e44abe316a9f6939be977e00a0c2ef457eb715a2380570d1", "prev": "8e0d3da4d5cf7ce446687806524a89d6d420262f12d28edeb4fd45de61199b84", "seq": 12, "ts": "2026-12-12T00:21:16.669417Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "ready", "event": "routed", "from": "station", "id": "3fc9a5f1-fd78-4e21-bffd-f903f75bac39", "intent": "status_probe", "recipients": ["laptop"], "requires_ai": false, "session": "pilot", "to": "laptop", "type": "result"}, "hash": "5737ac3e654d231d6ddc3cda62b01e44b18c613ffc18b490137d8c394cbd989d", "prev": "19a71eff4ed552e8e44abe316a9f6939be977e00a0c2ef457eb715a2380570d1", "seq": 13, "ts": "2026-12-12T00:21:16.898127Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "{\"path\": \"/opt/arbiter-pilot/shared/notes.txt\"}", "event": "routed", "from": "laptop", "id": "5ce3a1a8-3973-4e38-a251-b40228d3b180", "intent": "action:read_file", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "task"}, "hash": "bb23339fe018c1f9d4ba0dbbaa25004707326c3b6d3da87f581a13686d568dfc", "prev": "5737ac3e654d231d6ddc3cda62b01e44b18c613ffc18b490137d8c394cbd989d", "seq": 14, "ts": "2026-12-12T00:21:17.005320Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "ok: T16 pilot test folder line one\n", "event": "routed", "from": "station", "id": "b4234469-91a9-4839-9451-afdf89e96fa6", "intent": "action:read_file", "recipients": ["laptop"], "requires_ai": false, "session": "pilot", "to": "laptop", "type": "result"}, "hash": "0d2523e9c2c9af1a8fd792d26d91dbe0fd4fdeb9f53a90fe2b86a3b7e69f416f", "prev": "bb23339fe018c1f9d4ba0dbbaa25004707326c3b6d3da87f581a13686d568dfc", "seq": 15, "ts": "2026-12-12T00:21:17.248897Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "{\"path\": \"/opt/arbiter-pilot/private/secret.txt\"}", "event": "routed", "from": "laptop", "id": "e297ebd7-ca1a-4266-8d61-873676a6a5eb", "intent": "action:read_file", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "task"}, "hash": "4bc3fecda356fccd45540494fb74fc8f94572b7bce896b60cc08f777bbd6ec40", "prev": "0d2523e9c2c9af1a8fd792d26d91dbe0fd4fdeb9f53a90fe2b86a3b7e69f416f", "seq": 16, "ts": "2026-12-12T00:21:17.341281Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "denied: path '/opt/arbiter-pilot/private/secret.txt' is outside read_roots", "event": "routed", "from": "station", "id": "dfb1c0bb-724e-44cd-95c7-0d605222df97", "intent": "action:read_file", "recipients": ["laptop"], "requires_ai": false, "session": "pilot", "to": "laptop", "type": "result"}, "hash": "044ee049db8f2547be6e9ba6fca21fafb2faf19ce346f933d910d658874996f1", "prev": "4bc3fecda356fccd45540494fb74fc8f94572b7bce896b60cc08f777bbd6ec40", "seq": 17, "ts": "2026-12-12T00:21:17.410646Z"}
+ARBTEST HUBLOG {"event": {"conn_node": "laptop", "event": "refused", "from": "laptop", "id": "29d15e7f-0066-4856-a256-7106e491c06d", "reason": "hub frozen"}, "hash": "236d8fdf283c65fcf8cb1a5d019bb0e5da75186964f934532ebccc383cd89b6b", "prev": "044ee049db8f2547be6e9ba6fca21fafb2faf19ce346f933d910d658874996f1", "seq": 18, "ts": "2026-12-12T00:21:20.944396Z"}
+ARBTEST HUBLOG {"event": {"body_excerpt": "after unkill", "event": "routed", "from": "laptop", "id": "30c5611e-7b1d-47cc-b9c5-42625f803ee7", "intent": "say", "recipients": ["station"], "requires_ai": false, "session": "pilot", "to": "station", "type": "chat"}, "hash": "5f2b0f487f48e6d0cb071a239aae4686919436cb552aa20baa400368d94c5962", "prev": "236d8fdf283c65fcf8cb1a5d019bb0e5da75186964f934532ebccc383cd89b6b", "seq": 19, "ts": "2026-12-12T00:21:23.496954Z"}
+ARBTEST HUBLOG {"event": {"event": "disconnect", "node": "laptop"}, "hash": "4f1d9b84b171a3a0e7b4ec1d18d145b302a2eb006ba13c271098bae388b673aa", "prev": "5f2b0f487f48e6d0cb071a239aae4686919436cb552aa20baa400368d94c5962", "seq": 20, "ts": "2026-12-12T00:21:23.599490Z"}
+ARBTEST HUBLOG {"event": {"event": "disconnect", "node": "station"}, "hash": "0267b497b7efc40dbddfd6106bf40ea7f63c190bd10b7d2ee93e7e69dd83b672", "prev": "4f1d9b84b171a3a0e7b4ec1d18d145b302a2eb006ba13c271098bae388b673aa", "seq": 21, "ts": "2026-12-12T00:21:28.617553Z"}
+ARBTEST HUBLOG {"event": {"event": "hub_stop"}, "hash": "e393e73b286cf96c07c6167a1426541b90aeb4cf28e76c10bb2954a4795d1be7", "prev": "0267b497b7efc40dbddfd6106bf40ea7f63c190bd10b7d2ee93e7e69dd83b672", "seq": 22, "ts": "2026-12-12T00:21:31.605921Z"}
+ARBTEST HUBLOG {"event": {"event": "hub_start", "host": "192.0.2.10", "port": 8765}, "hash": "b529acb64908feb39f4905b33f60beeaf9ec64eb7219f66fc1bd8cc3bfb7284d", "prev": "e393e73b286cf96c07c6167a1426541b90aeb4cf28e76c10bb2954a4795d1be7", "seq": 23, "ts": "2026-12-12T00:21:34.407119Z"}
+ARBTEST HUBLOG {"event": {"conn_node": null, "event": "refused", "from": "laptop", "id": "b401b606-5bb3-47e1-896d-c50ec7ff02f6", "reason": "register: unknown node or bad signature"}, "hash": "532b0db80d9ebce07fed9baa1c55a222b0ce8e1209d8cf6ea9eebc9bb9187ff6", "prev": "b529acb64908feb39f4905b33f60beeaf9ec64eb7219f66fc1bd8cc3bfb7284d", "seq": 24, "ts": "2026-12-12T00:21:36.563071Z"}
+ARBTEST HUBLOG {"event": {"event": "hub_stop"}, "hash": "b58b39985de0b075435a644faa6089e195c15d57156b62933365238e0bbc4ef2", "prev": "532b0db80d9ebce07fed9baa1c55a222b0ce8e1209d8cf6ea9eebc9bb9187ff6", "seq": 25, "ts": "2026-12-12T00:21:36.954436Z"}
+ARBTEST STATION-ACTIONSLOG {"event": {"action": "read_file", "event": "action_allowed", "from": "laptop", "id": "5ce3a1a8-3973-4e38-a251-b40228d3b180", "path": "/opt/arbiter-pilot/shared/notes.txt", "session": "pilot", "to": "station"}, "hash": "8dc3c1facff7384ab9bc2d79aaccd948bc646faeefa51cd5a51f37be15584808", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 1, "ts": "2026-12-12T00:21:17.209012Z"}
+ARBTEST STATION-ACTIONSLOG {"event": {"action": "read_file", "event": "action_denied", "from": "laptop", "id": "e297ebd7-ca1a-4266-8d61-873676a6a5eb", "reason": "path '/opt/arbiter-pilot/private/secret.txt' is outside read_roots", "session": "pilot", "to": "station"}, "hash": "1e8d1292e1e8b5cc9bad98b3a30e8a666c7c19afd9329c559f9f0df87285989b", "prev": "8dc3c1facff7384ab9bc2d79aaccd948bc646faeefa51cd5a51f37be15584808", "seq": 2, "ts": "2026-12-12T00:21:17.363016Z"}
+ARBTEST STATION-STATUSLOG {"event": {"action": "status_probe", "event": "action_denied", "from": "laptop", "id": "08554aff-81d6-4413-9620-6719623c80be", "reason": "local operator declined approval", "session": "pilot", "to": "station"}, "hash": "0367dc5479788408d15abf6b5dc87abc591ed14e5a18555776351918c854efe9", "prev": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 1, "ts": "2026-12-12T00:21:16.495049Z"}
+ARBTEST T16 PILOT RECEIVER PASS
+``
