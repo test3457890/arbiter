@@ -115,7 +115,8 @@ def test_status_probe_policy_denial_never_runs_and_is_audited(tmp_path):
                     records = audit_path.read_text(encoding="utf-8").splitlines()
                     assert [json.loads(line)["event"] for line in records] == [{
                         "event": "action_denied", "action": STATUS_PROBE, "id": denied.id,
-                        "from": "node-b", "to": "node-c", "session": "default", "reason": reason,
+                        "from": "node-b", "to": "node-c", "session": "default",
+                        "approval": "not asked", "reason": reason,
                     }]
 
                     allowed = await allowed_sender.send("node-c", type="status", intent=STATUS_PROBE)
@@ -123,6 +124,15 @@ def test_status_probe_policy_denial_never_runs_and_is_audited(tmp_path):
                     assert allowed_inbox[0].reply_to == allowed.id
                     assert allowed_inbox[0].body == "ready"
                     probe.assert_called_once_with()
+                    # An allowed probe is audited too (T16 audit gap fix).
+                    assert verify_chain(audit_path)[0]
+                    records = audit_path.read_text(encoding="utf-8").splitlines()
+                    assert json.loads(records[-1])["event"] == {
+                        "event": "action_allowed", "action": STATUS_PROBE, "id": allowed.id,
+                        "from": "node-a", "to": "node-c", "session": "default",
+                        "approval": "not asked",
+                    }
+                    assert len(records) == 2
         finally:
             await lab.hub.stop()
 
@@ -212,9 +222,13 @@ def test_status_probe_requires_local_approval_after_policy_check(tmp_path, capsy
                 assert verify_chain(audit_path)[0]
                 records = audit_path.read_text(encoding="utf-8").splitlines()
                 events = [json.loads(line)["event"] for line in records]
-                assert [(e["event"], e["id"], e["reason"]) for e in events] == [
-                    ("action_denied", denied.id, policy_reason),
-                    ("action_denied", declined.id, decline_reason),
+                # Every request is audited, and the operator's answer is recorded.
+                assert [
+                    (e["event"], e["id"], e["approval"], e.get("reason")) for e in events
+                ] == [
+                    ("action_denied", denied.id, "not asked", policy_reason),
+                    ("action_denied", declined.id, "no", decline_reason),
+                    ("action_allowed", approved.id, "yes", None),
                 ]
             finally:
                 stdin.put("/quit\n")

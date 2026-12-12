@@ -430,6 +430,9 @@ Limits of this run (from the cross-check by a second model):
 - The approved `status_probe` wrote no audit entry, and no log records the
   human's `yes` itself: the approved `read_file` shows only as
   `action_allowed`, the declined `status_probe` as `action_denied`.
+  Fixed after this run: allowed probes are now audited and every entry records
+  the operator's answer (`approval`). Proven by automated tests only; the logs
+  below are from the run before the fix and are unchanged.
 - Hash chains were verified on the VMs themselves. A chain cannot show that
   its last lines were cut off.
 - The hub and `station` share one VM.

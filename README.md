@@ -168,8 +168,10 @@ To allow a probe, set the authorizer and time window in the receiver's local
 `risk: none` in `config/actions.example.yaml`. To try local approval, copy the
 example to `config/actions.yaml` on the receiver and set `status_probe` to
 `risk: low`. For a request allowed by policy, type `yes` in the receiving
-chat's approval prompt to run the probe or `no` to decline. Policy denials and
-operator declines appear in the audit log path printed on startup.
+chat's approval prompt to run the probe or `no` to decline. Every request,
+allowed or denied, appears in the audit log path printed on startup, with the
+operator's answer in its `approval` field (`yes`, `no`, `not asked`, or
+`error` if the prompt itself failed, which denies the request).
 Run `arbiter verify-log PATH` to check that log's hash chain.
 
 ### Policy-checked actions

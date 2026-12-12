@@ -19,7 +19,9 @@ Checks on the receiving node, first failure wins:
 
 The risk used is the one in this node's actions.yaml. The `risk` field the sender
 puts on the envelope is ignored. Every outcome is written to the hash-chained
-audit log before the reply is sent. Output is redacted and cut to fit one message.
+audit log before the reply is sent. Each entry records the local operator's answer
+in "approval": "yes", "no", "not asked" or "error". Output is redacted and cut to fit one
+message.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from arbiter.client.status_probe import APPROVAL_ERROR, NOT_ASKED
 from arbiter.log.chain import ChainLog
 from arbiter.log.redact import redact
 from arbiter.policy.engine import Decision, PolicyEngine
@@ -220,14 +223,20 @@ class ActionGate:
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._approval_lock = asyncio.Lock()
 
-    def _record(self, event: str, request: Envelope, recipient: str, **extra: str) -> None:
+    def _record(
+        self, event: str, request: Envelope, recipient: str, *,
+        approval: str = NOT_ASKED, **extra: str,
+    ) -> None:
         self.audit.append({
             "event": event, "action": request.action_name, "id": request.id,
-            "from": request.from_, "to": recipient, "session": request.session, **extra,
+            "from": request.from_, "to": recipient, "session": request.session,
+            "approval": approval, **extra,
         })
 
-    def _deny(self, request: Envelope, recipient: str, reason: str) -> str:
-        self._record("action_denied", request, recipient, reason=reason)
+    def _deny(
+        self, request: Envelope, recipient: str, reason: str, *, approval: str = NOT_ASKED,
+    ) -> str:
+        self._record("action_denied", request, recipient, approval=approval, reason=reason)
         return f"denied: {reason}"
 
     def _remember(self, request_id: str) -> bool:
@@ -284,31 +293,42 @@ class ActionGate:
         for p in prepared.paths:
             if any(_inside(Path(p).resolve(strict=False), q) for q in self._protected):
                 return self._deny(request, recipient, "path is protected on this node")
+        approval = NOT_ASKED
         if decision.needs_approval:
-            decision = await self._confirm(request, sender_role, prepared)
+            decision, approval = await self._confirm(request, sender_role, prepared)
             if not decision.allowed:
-                return self._deny(request, recipient, decision.reason)
+                return self._deny(request, recipient, decision.reason, approval=approval)
 
-        self._record("action_allowed", request, recipient, **prepared.audit_detail)
+        self._record(
+            "action_allowed", request, recipient, approval=approval, **prepared.audit_detail,
+        )
         try:
             output = await prepared.run()
         except ActionError as exc:
-            self._record("action_failed", request, recipient, reason=str(exc))
+            self._record(
+                "action_failed", request, recipient, approval=approval, reason=str(exc),
+            )
             return f"error: {exc}"
         except OSError as exc:
             reason = f"could not complete action ({type(exc).__name__})"
-            self._record("action_failed", request, recipient, reason=reason)
+            self._record("action_failed", request, recipient, approval=approval, reason=reason)
             return f"error: {reason}"
         return _fit("ok: " + output)
 
-    async def _confirm(self, request: Envelope, role: str, prepared: Prepared) -> Decision:
+    async def _confirm(
+        self, request: Envelope, role: str, prepared: Prepared,
+    ) -> tuple[Decision, str]:
         if self._approve is None:
-            return Decision(False, "local approval is unavailable")
+            return Decision(False, "local approval is unavailable"), NOT_ASKED
         async with self._approval_lock:
             # Recheck once the prompt is free and again after the answer (time window).
             decision = self._check(role, prepared)
             if not decision.allowed or not decision.needs_approval:
-                return decision
-            if not await self._approve(request, decision, prepared):
-                return Decision(False, "local operator declined approval")
-            return self._check(role, prepared)
+                return decision, NOT_ASKED
+            try:
+                answer = await self._approve(request, decision, prepared)
+            except Exception:  # noqa: BLE001 - a broken prompt must still be audited, as a denial
+                return Decision(False, "local approval prompt failed"), APPROVAL_ERROR
+            if not answer:
+                return Decision(False, "local operator declined approval"), "no"
+            return self._check(role, prepared), "yes"

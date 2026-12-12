@@ -27,7 +27,7 @@ its own private key.
 |---|---|
 | Give each node its own Ed25519 signing key (D02) and use TLS for lab traffic (D03). | Built (automated tests): Ed25519 keys and TLS 1.3 with a pinned hub certificate. Verified in GNS3 (T16 stage 1) |
 | Provide a guided setup for enrolling a new machine and confirming it can connect. | Built (automated tests): `invite`, `join`, `approve-join`, `check-connection`. Verified in GNS3 (T16 stage 1) |
-| Try the hardened setup on the owner's machines first. | In progress. [Pilot plan](owner-pilot.md) approved; stage 1 on GNS3 VMs passed. Real machines planned |
+| Try the hardened setup on the owner's machines first. | In progress. [Pilot plan](owner-pilot.md) approved; stage 1 on GNS3 VMs passed. Audit gap it found fixed (automated tests). Real machines planned |
 | Complete a security review and resolve its blockers before inviting friends to opt in. | Planned |
 
 ## Later use cases

@@ -109,6 +109,62 @@ def test_allowed_read_asks_once_then_returns_excerpt(shared, audit_path):
     assert approver.calls[0].touches == [str(target.resolve())]
     assert [e["event"] for e in events(audit_path)] == ["action_allowed"]
     assert events(audit_path)[0]["path"] == str(target.resolve())
+    assert events(audit_path)[0]["approval"] == "yes"
+
+
+def test_audit_records_operator_answer(shared, audit_path):
+    """The human's yes or no is in the audit log, and 'not asked' when no prompt ran."""
+    target = {"path": str(shared / "notes.txt")}
+    respond(gate(shared, audit_path, Approver(False)), request("read_file", target))
+    respond(gate(shared, audit_path, Approver(True)), request("read_file", target), role="guest")
+    respond(gate(shared, audit_path, None), request("read_file", target))
+    assert [(e["event"], e["approval"]) for e in events(audit_path)] == [
+        ("action_denied", "no"),
+        ("action_denied", "not asked"),
+        ("action_denied", "not asked"),
+    ]
+
+
+def test_audit_records_yes_even_when_window_closes_during_prompt(shared, audit_path):
+    """A yes that arrives after the window closed is still recorded as the operator's answer."""
+    policy = make_policy(shared)
+
+    def close_window():
+        policy.end = datetime.now(UTC) - timedelta(hours=1)
+
+    approver = Approver(True, side_effect=close_window)
+    g = gate(shared, audit_path, approver, policy=policy)
+    with patch.object(actions_mod, "_read_excerpt") as reader:
+        body = respond(g, request("read_file", {"path": str(shared / "notes.txt")}))
+    assert body.startswith("denied: ")
+    reader.assert_not_called()
+    (entry,) = events(audit_path)
+    assert (entry["event"], entry["approval"]) == ("action_denied", "yes")
+
+
+def test_broken_prompt_is_denied_and_audited(shared, audit_path):
+    def boom():
+        raise RuntimeError("stdin closed")
+
+    g = gate(shared, audit_path, Approver(True, side_effect=boom))
+    with patch.object(actions_mod, "_read_excerpt") as reader:
+        body = respond(g, request("read_file", {"path": str(shared / "notes.txt")}))
+    assert body == "denied: local approval prompt failed"
+    reader.assert_not_called()
+    (entry,) = events(audit_path)
+    assert (entry["event"], entry["approval"]) == ("action_denied", "error")
+
+
+def test_failed_action_records_approval(shared, audit_path):
+    async def broken(cmd, timeout):
+        raise ActionError("diagnostic failed")
+
+    g = gate(shared, audit_path, Approver(True), run_cmd=broken)
+    body = respond(g, request("run_readonly_diag", {"name": "ip_addr"}))
+    assert body == "error: diagnostic failed"
+    assert [(e["event"], e["approval"]) for e in events(audit_path)] == [
+        ("action_allowed", "yes"), ("action_failed", "yes"),
+    ]
 
 
 # ---------- denials never prompt and never run ----------

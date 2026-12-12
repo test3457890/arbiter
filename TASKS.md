@@ -23,7 +23,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - DONE  D03 TLS for lab traffic. Approved by Brett 2026-12-11 (built in T15).
 
 ## Phase 2 (Week 2, in progress)
-- DONE  Status probe checks client policy and writes denials to a hash-chained audit log
+- DONE  Status probe checks client policy and writes every outcome to a hash-chained audit log
 - DONE  T12 Policy enforced end to end on the client, approval prompts
   - DONE  `/status` policy and approval verified in GNS3. [Test results](docs/stress-test.md#two-node-gns3-status-approval-test)
   - DONE  `read_file` and `run_readonly_diag` gated by local policy, protected paths and approval. Proven by automated tests (`tests/test_actions.py`).
@@ -42,6 +42,7 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
   - DONE  GNS3 lab harness updated to the new keys, TLS and enrollment (`tools/gns3-pilot`), run in T16 stage 1.
 - DOING T16 Pilot on the owner's own machines first, on an isolated network. Brett approved [the pilot plan](docs/owner-pilot.md) (Gate B) on 2026-12-11.
   - DONE  Stage 1: two isolated GNS3 VMs, all 7 pilot tests passed. [Results](docs/stress-test.md#t16-owner-pilot-stage-1-gns3-vms-2026-12-11)
+  - DONE  Audit gap from stage 1 fixed: allowed `status_probe` requests are audited and every audit entry records the operator's answer (`approval`). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`); not yet rerun in GNS3.
   - BLOCKED Stage 2: Brett's spare PCs on a separate switch. Needs the machine list, network, hub IP, backups, window and operators.
   - TODO  Stage 3: this PC and the other own machines, after stage 2.
 - TODO  T17 Complete a security review and resolve blockers before inviting friends to opt in.

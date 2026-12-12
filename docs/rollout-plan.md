@@ -23,6 +23,8 @@ Arbiter is a lab prototype and proof of concept. It is not a production product 
 
 - T16 stage 1 (Gate B approved by Brett 2026-12-11): the owner pilot run on two isolated GNS3 VMs. Enrollment with matching safety codes, chat both ways, `status_probe` with local approval, out-of-scope denial, kill switch, wrong pin and revoke all passed (recorded lab evidence in docs/stress-test.md).
 
+- Audit gap fix after T16 stage 1: every `status_probe` request is now audited, allowed or denied (before, an approved probe wrote nothing), and every `status_probe` and action audit entry records the local operator's answer in an `approval` field (`yes`, `no`, `not asked`, or `error` when the prompt itself fails, which now denies the request with an audit entry instead of dropping it). Proven by automated tests (`tests/test_hub.py`, `tests/test_actions.py`, `tests/test_status_probe_audit.py`); disabling any of 13 audit controls makes a test fail (mutation check). Not yet rerun in GNS3.
+
 ## Waiting for Brett
 
 - T16 stage 2: the list of spare PCs (name, OS), the isolated switch and hub IP, backups, a time window, and who answers prompts at each receiving machine. No real machine is touched before that.
@@ -49,7 +51,7 @@ Where steps 7 sits relative to steps 5 and 6 is not decided yet.
 - Recipients trust the hub's signed frame and do not check the sender's own Ed25519 signature, so whoever holds the hub identity key could still hand a node a forged message (it would not verify in the hub's store).
 - Hub frames carry no timestamp and chat deliveries have no duplicate check. TLS now stops an outsider on the wire from capturing and replaying frames, but a hub (or anyone with the hub identity key) could resend an old frame.
 - The TLS certificate is self-signed and pinned by hand on each node: no revocation, one certificate per hub, and anyone who can write a node's pin files (or its `ARBITER_HUB_CERT` / `ARBITER_HUB_KEY` variables) can repoint it.
-- Audit gaps found in T16 stage 1: an approved `status_probe` writes no audit entry, and no audit log records the human's approval itself (only allowed or denied outcomes). A hash-chained log cannot show that its tail was cut off.
+- A hash-chained audit log cannot show that its tail was cut off. The audit entry records the answer typed at the prompt (`yes` or `no`), not who typed it.
 - Enrollment: invites do not expire and a join request is not tied to one hub; the person comparing safety codes is the real check. `join --force` replaces a node key with no backup. If an enrollment edit crashes, `data/keys.lock` stays behind and must be removed by hand. Any enrolled node can add `connection_check` entries to the hub log without a rate limit.
 - `remove-node` takes effect at the next hub restart; a removed node that is already connected stays connected until then.
 - Node private keys and the hub identity key are plain hex files, protected only by file permissions. Changing enrollment needs a hub restart. There is no key revocation list beyond `remove-node`.

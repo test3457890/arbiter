@@ -81,9 +81,13 @@ registry before signing the frame. A client started with `--respond-status`
 checks that role against its local policy and replies with `result/status_probe`
 linked to the request by `reply_to`. It accepts direct requests and uses no
 request body or attachments. If policy allows the probe and requires approval,
-the receiving chat prompts its local operator before running it. Policy denials
-and operator declines are recorded in the receiver's hash-chained audit log
-before it replies.
+the receiving chat prompts its local operator before running it. Every request,
+allowed (`action_allowed`) or denied (`action_denied`), is recorded in the
+receiver's hash-chained audit log before it replies. Each entry has an
+`approval` field with the operator's answer: `yes`, `no`, or `not asked` (no
+prompt was shown, because the request was denied first or policy did not need
+approval), or `error` (the prompt itself failed, and the request is denied).
+Action audit entries carry the same field.
 
 ## Action requests
 
