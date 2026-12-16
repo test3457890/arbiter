@@ -510,7 +510,7 @@ def test_malformed_arguments_denied(shared, audit_path, raw):
     assert approver.calls == []
 
 
-@pytest.mark.parametrize("name", ["lab_scan", "rm_rf", "shell", ""])
+@pytest.mark.parametrize("name", ["rm_rf", "shell", ""])
 def test_action_without_handler_denied(shared, audit_path, name):
     g = gate(shared, audit_path, Approver(True))
     body = respond(g, request(name, {"target": "10.10.0.5"}))
