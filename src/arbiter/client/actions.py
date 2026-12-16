@@ -27,10 +27,12 @@ message.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import math
 import os
 import stat
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -49,6 +51,31 @@ MAX_AGE_S = 300
 EXCERPT_BYTES = 1200
 DIAG_TIMEOUT_S = 10
 SEEN_IDS_KEPT = 10_000
+LAB_SCAN_MAX_READ_BYTES = 2 * 1024 * 1024
+LAB_SCAN_MAX_FILES = 100
+LAB_SCAN_MAX_DEPTH = 4
+LAB_SCAN_CHUNK_BYTES = 65_536
+LAB_SCAN_SAMPLE_LIMIT = 5
+
+_MAGIC_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x7fELF", "ELF"),
+    (b"MZ", "PE/MZ"),
+    (b"%PDF-", "PDF"),
+    (b"\x89PNG\r\n\x1a\n", "PNG"),
+    (b"\xff\xd8\xff", "JPEG"),
+    (b"GIF87a", "GIF"),
+    (b"GIF89a", "GIF"),
+    (b"PK\x03\x04", "ZIP"),
+    (b"PK\x05\x06", "ZIP"),
+    (b"\x1f\x8b", "GZIP"),
+    (b"\xca\xfe\xba\xbe", "Mach-O"),
+    (b"\xcf\xfa\xed\xfe", "Mach-O"),
+    (b"\xce\xfa\xed\xfe", "Mach-O"),
+    (b"\xfe\xed\xfa\xcf", "Mach-O"),
+    (b"\xfe\xed\xfa\xce", "Mach-O"),
+    (b"SQLite format 3\x00", "SQLite"),
+    (b"#!", "script"),
+)
 
 # Fixed read-only diagnostics. The request names one of these. Nothing else can run.
 DIAGNOSTICS: dict[str, tuple[str, ...]] = {
@@ -88,6 +115,12 @@ class ReadFileArgs(BaseModel):
 class DiagArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Literal["ipconfig", "wlan", "ip_addr"]
+
+
+class LabScanArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=512)
+    target: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 # ---------- helpers ----------
@@ -142,10 +175,7 @@ async def run_command(argv: Sequence[str], timeout: float) -> str:
     return out.decode("utf-8", errors="replace")
 
 
-# ---------- handlers ----------
-
-def _prepare_read_file(args: ReadFileArgs, requester: str, run_cmd: CommandRunner) -> Prepared:
-    text = args.path
+def _validate_path(text: str) -> Path:
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         raise ActionError("path has control characters")
     if text.replace("\\", "/").startswith("//"):
@@ -158,7 +188,167 @@ def _prepare_read_file(args: ReadFileArgs, requester: str, run_cmd: CommandRunne
         raise ActionError("path must be absolute")
     if os.name == "nt" and ":" in text[len(raw.drive):]:
         raise ActionError("alternate data streams are not allowed")
-    resolved = raw.resolve(strict=False)  # follows links, so a link cannot leave read_roots
+    return raw.resolve(strict=False)  # follows links, so a link cannot leave read_roots
+
+
+def _detect_file_type(header: bytes, size: int) -> str:
+    if size == 0 and not header:
+        return "empty"
+    for sig, label in _MAGIC_SIGNATURES:
+        if header.startswith(sig):
+            return label
+    if b"\x00" not in header:
+        try:
+            header.decode("utf-8")
+            return "text"
+        except UnicodeDecodeError:
+            pass
+    return "binary"
+
+
+def _shannon_entropy(counts: Sequence[int], total: int) -> float:
+    if total <= 0:
+        return 0.0
+    entropy = -sum((c / total) * math.log2(c / total) for c in counts if c)
+    return round(entropy, 3)
+
+
+def _inspect_file(path: Path) -> dict[str, object]:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ActionError("not a regular file")
+        hasher = hashlib.sha256()
+        counts = [0] * 256
+        header = b""
+        total_read = 0
+        remaining = LAB_SCAN_MAX_READ_BYTES
+        while remaining > 0:
+            chunk = os.read(fd, min(LAB_SCAN_CHUNK_BYTES, remaining))
+            if not chunk:
+                break
+            if len(header) < 16:
+                header += chunk[: 16 - len(header)]
+            hasher.update(chunk)
+            for b in chunk:
+                counts[b] += 1
+            total_read += len(chunk)
+            remaining -= len(chunk)
+        truncated = st.st_size > total_read
+    finally:
+        os.close(fd)
+    return {
+        "kind": "file",
+        "name": path.name,
+        "size": st.st_size,
+        "sha256": hasher.hexdigest(),
+        "type": _detect_file_type(header, st.st_size),
+        "magic": header[:8].hex(),
+        "entropy": _shannon_entropy(counts, total_read),
+        "truncated": truncated,
+    }
+
+
+def _lab_scan(
+    approved: Path, is_forbidden: Callable[[Path], bool] = lambda _: False,
+) -> str:
+    current = approved.resolve(strict=True)
+    if not _same_path(current, approved):
+        raise ActionError("path changed after approval")
+    if is_forbidden(current):
+        raise ActionError("path is protected on this node")
+    if not current.is_dir():
+        info = _inspect_file(current)
+        return json.dumps(info, separators=(",", ":"), sort_keys=True)
+
+    files_scanned = 0
+    dirs_visited = 0
+    total_bytes = 0
+    skipped = 0
+    capped = False
+    types: dict[str, int] = {}
+    max_entropy = 0.0
+    samples: list[dict[str, object]] = []
+    queue: deque[tuple[Path, int]] = deque([(current, 0)])
+
+    while queue:
+        folder, depth = queue.popleft()
+        try:
+            with os.scandir(folder) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            skipped += 1
+            continue
+        for entry in entries:
+            child = Path(entry.path)
+            is_junction = getattr(entry, "is_junction", None)
+            if entry.is_symlink() or (callable(is_junction) and is_junction()):
+                skipped += 1
+                continue
+            try:
+                resolved_child = child.resolve(strict=False)
+            except OSError:
+                skipped += 1
+                continue
+            if not _inside(resolved_child, current) or is_forbidden(child) or is_forbidden(resolved_child):
+                skipped += 1
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                if depth + 1 <= LAB_SCAN_MAX_DEPTH:
+                    dirs_visited += 1
+                    queue.append((child, depth + 1))
+                else:
+                    capped = True
+            elif entry.is_file(follow_symlinks=False):
+                if files_scanned >= LAB_SCAN_MAX_FILES:
+                    capped = True
+                    continue
+                try:
+                    info = _inspect_file(child)
+                except (ActionError, OSError):
+                    skipped += 1
+                    continue
+                files_scanned += 1
+                total_bytes += int(info["size"])
+                ftype = str(info["type"])
+                types[ftype] = types.get(ftype, 0) + 1
+                max_entropy = max(max_entropy, float(info["entropy"]))
+                if len(samples) < LAB_SCAN_SAMPLE_LIMIT:
+                    samples.append({
+                        "name": entry.name,
+                        "size": info["size"],
+                        "type": ftype,
+                        "entropy": info["entropy"],
+                        "sha256": str(info["sha256"])[:16],
+                    })
+            else:
+                skipped += 1
+
+    summary = {
+        "kind": "dir",
+        "name": current.name or str(current),
+        "files": files_scanned,
+        "dirs": dirs_visited,
+        "total_bytes": total_bytes,
+        "types": types,
+        "max_entropy": round(max_entropy, 3),
+        "skipped": skipped,
+        "capped": capped,
+        "samples": samples,
+    }
+    return json.dumps(summary, separators=(",", ":"), sort_keys=True)
+
+
+# ---------- handlers ----------
+
+def _prepare_read_file(
+    args: ReadFileArgs, requester: str, run_cmd: CommandRunner,
+    is_forbidden: Callable[[Path], bool] = lambda _: False,
+) -> Prepared:
+    resolved = _validate_path(args.path)
     return Prepared(
         action="read_file",
         what_happens=f"Send the first {EXCERPT_BYTES} bytes of {resolved} to {requester}",
@@ -169,7 +359,10 @@ def _prepare_read_file(args: ReadFileArgs, requester: str, run_cmd: CommandRunne
     )
 
 
-def _prepare_diag(args: DiagArgs, requester: str, run_cmd: CommandRunner) -> Prepared:
+def _prepare_diag(
+    args: DiagArgs, requester: str, run_cmd: CommandRunner,
+    is_forbidden: Callable[[Path], bool] = lambda _: False,
+) -> Prepared:
     argv = DIAGNOSTICS[args.name]
     return Prepared(
         action="run_readonly_diag",
@@ -177,6 +370,29 @@ def _prepare_diag(args: DiagArgs, requester: str, run_cmd: CommandRunner) -> Pre
         touches=[],
         run=lambda: run_cmd(argv, DIAG_TIMEOUT_S),
         audit_detail={"diagnostic": args.name},
+    )
+
+
+def _prepare_lab_scan(
+    args: LabScanArgs, requester: str, run_cmd: CommandRunner,
+    is_forbidden: Callable[[Path], bool] = lambda _: False,
+) -> Prepared:
+    resolved = _validate_path(args.path)
+    if args.target is not None and any(ord(ch) < 32 or ord(ch) == 127 for ch in args.target):
+        raise ActionError("target has control characters")
+    audit_detail = {"path": str(resolved)}
+    what = f"Inspect (read-only) {resolved} and send a summary to {requester}"
+    if args.target is not None:
+        audit_detail["target"] = args.target
+        what = f"Inspect (read-only) {resolved} (target {args.target}) and send a summary to {requester}"
+    return Prepared(
+        action="lab_scan",
+        what_happens=what,
+        touches=[str(resolved)],
+        paths=[args.path, str(resolved)],
+        target=args.target,
+        run=lambda: asyncio.to_thread(_lab_scan, resolved, is_forbidden),
+        audit_detail=audit_detail,
     )
 
 
@@ -191,6 +407,7 @@ class _Handler:
 HANDLERS: dict[str, _Handler] = {
     "read_file": _Handler(ReadFileArgs, _prepare_read_file, needs_read_roots=True),
     "run_readonly_diag": _Handler(DiagArgs, _prepare_diag),
+    "lab_scan": _Handler(LabScanArgs, _prepare_lab_scan, needs_read_roots=True),
 }
 
 
@@ -248,6 +465,12 @@ class ActionGate:
             self._seen.popitem(last=False)
         return True
 
+    def _is_path_forbidden(self, path: Path) -> bool:
+        resolved = path.resolve(strict=False)
+        if self.policy.path_blocked(str(path)) or self.policy.path_blocked(str(resolved)):
+            return True
+        return any(_inside(resolved, q) for q in self._protected)
+
     def _check(self, role: str, prepared: Prepared) -> Decision:
         return self.policy.check(
             role, prepared.action, target=prepared.target, paths=prepared.paths,
@@ -273,7 +496,9 @@ class ActionGate:
             if not isinstance(data, dict):
                 raise TypeError("arguments must be a JSON object")
             args = handler.model.model_validate(data)
-            prepared = handler.prepare(args, request.from_, self._run_cmd)
+            prepared = handler.prepare(
+                args, request.from_, self._run_cmd, self._is_path_forbidden,
+            )
         except (ValueError, TypeError, ValidationError):
             return self._deny(request, recipient, "malformed action arguments")
         except ActionError as exc:

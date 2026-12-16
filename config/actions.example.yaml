@@ -41,7 +41,8 @@ actions:
     category: offensive
     risk: high
     needs_target: true
-    description: "Port scan an in-scope lab host. Lab mode only. Planned: no client executor yet."
+    description: "Read-only static inspection of an in-scope file or directory under read_roots (SHA-256, size, magic, entropy, file count). Lab mode only."
+    # request body: {"path": "C:/lab/shared/sample.bin", "target": "10.10.0.5"}
 
 hard_blocks:
   services:
