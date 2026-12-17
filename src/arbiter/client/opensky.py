@@ -29,6 +29,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 DEFAULT_ALLOWED_APPS: frozenset[str] = frozenset({
     "wondershare filmora",
     "filmora",
+    "adobe premiere pro",
+    "premiere pro",
+    "davinci resolve",
+    "openshot",
+    "kdenlive",
     "gns3",
 })
 
