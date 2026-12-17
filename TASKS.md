@@ -50,3 +50,10 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 ## Planned use cases
 - TODO  T18 Pilot StudyGOAT tutoring with a learner's question and an agent reply.
 - TODO  T19 Pilot two-PC Rescue Link with local approval on the PC receiving help.
+
+## Standalone UI, Installer, Opensky, Clustering & Routing
+- DONE  T20 Windows one-click installer/updater (`Install-Arbiter.cmd`, `START HERE Arbiter.bat`) preserving `data/`, `.venv/`, and local YAML configs.
+- DONE  T21 Standalone loopback web control plane (`arbiter ui`, `src/arbiter/ui/`) with session token auth, approvals, verified audit feed, kill switch, and AI setup snippet (`tests/test_ui.py`).
+- DONE  T22 Policy-gated, paced Opensky desktop adapter (`src/arbiter/client/opensky.py`, `opensky_action`) with app/hotkey blocks and mid-run `KILL` check (`tests/test_opensky.py`). Live desktop Opensky run pending hardware test.
+- DONE  T23 GPU-aware hardware scoring, single Green Light primary election, failover (`src/arbiter/cluster.py`), and signed UDP LAN discovery beacon (`src/arbiter/discovery.py`) (`tests/test_cluster.py`, `tests/test_discovery.py`). Live two-PC switch test pending hardware.
+- DONE  T24 Load shedding, 10% token-budget checkpoint handover (`src/arbiter/handover.py`), and evidence-based AI model capability router (`src/arbiter/router.py`) (`tests/test_handover.py`, `tests/test_router.py`).

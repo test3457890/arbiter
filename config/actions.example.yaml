@@ -44,6 +44,13 @@ actions:
     description: "Read-only static inspection of an in-scope file or directory under read_roots (SHA-256, size, magic, entropy, file count). Lab mode only."
     # request body: {"path": "C:/lab/shared/sample.bin", "target": "10.10.0.5"}
 
+  opensky_action:
+    category: diag
+    risk: high
+    needs_target: false
+    description: "Run bounded, paced Opensky GUI automation steps on an allowlisted app (e.g. Filmora, GNS3). Dry-run by default; requires local operator approval."
+    # request body: {"app": "Wondershare Filmora", "dry_run": true, "steps": [{"op": "focus_window", "target": "Filmora"}]}
+
 hard_blocks:
   services:
     - WlanSvc               # WLAN AutoConfig

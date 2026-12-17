@@ -41,6 +41,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from arbiter.client.opensky import (
+    OpenskyActionArgs,
+    OpenskyError,
+    execute_opensky_plan,
+    validate_opensky_request,
+)
 from arbiter.client.status_probe import APPROVAL_ERROR, NOT_ASKED
 from arbiter.log.chain import ChainLog
 from arbiter.log.redact import redact
@@ -396,6 +402,40 @@ def _prepare_lab_scan(
     )
 
 
+def _prepare_opensky_action(
+    args: OpenskyActionArgs, requester: str, run_cmd: CommandRunner,
+    is_forbidden: Callable[[Path], bool] = lambda _: False,
+) -> Prepared:
+    try:
+        validate_opensky_request(args)
+    except OpenskyError as exc:
+        raise ActionError(str(exc)) from exc
+    mode = "dry-run preview" if args.dry_run else "live paced execution"
+    ops_preview = ", ".join(s.op for s in args.steps)
+
+    async def _run() -> str:
+        try:
+            res = await execute_opensky_plan(args)
+        except OpenskyError as exc:
+            raise ActionError(str(exc)) from exc
+        return json.dumps(res, sort_keys=True)
+
+    return Prepared(
+        action="opensky_action",
+        what_happens=(
+            f"Run Opensky ({mode}) on '{args.app}' with {len(args.steps)} step(s) "
+            f"[{ops_preview}] for {requester}"
+        ),
+        touches=[args.app],
+        run=_run,
+        audit_detail={
+            "app": args.app,
+            "mode": "dry_run" if args.dry_run else "live",
+            "steps": str(len(args.steps)),
+        },
+    )
+
+
 @dataclass(frozen=True)
 class _Handler:
     model: type[BaseModel]
@@ -408,6 +448,7 @@ HANDLERS: dict[str, _Handler] = {
     "read_file": _Handler(ReadFileArgs, _prepare_read_file, needs_read_roots=True),
     "run_readonly_diag": _Handler(DiagArgs, _prepare_diag),
     "lab_scan": _Handler(LabScanArgs, _prepare_lab_scan, needs_read_roots=True),
+    "opensky_action": _Handler(OpenskyActionArgs, _prepare_opensky_action),
 }
 
 

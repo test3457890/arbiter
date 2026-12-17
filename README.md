@@ -152,6 +152,7 @@ prompt and is for automated tests only. If you use a custom data folder, pass
 | `arbiter verify-log data/hub.log.jsonl` | check the log hash chain |
 | `arbiter policy-check ROLE ACTION --target X` | ask the policy engine |
 | `arbiter kill` / `arbiter unkill` | freeze or unfreeze the hub |
+| `arbiter ui [--port 8780] [--no-browser]` | open the loopback-only (`127.0.0.1`) web control plane |
 
 Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/status`,
 `/do ACTION JSON` (action request), `/quit`.
@@ -190,6 +191,28 @@ From the sending chat:
 The node's own data folder and config files are never readable. Every outcome
 is written to the action audit log printed on startup. Details:
 [docs/safety.md](docs/safety.md#on-the-receiving-node-client-action-gate).
+
+## Windows Installer, Updater & Standalone UI
+
+For first-time Windows users who want an out-of-the-box setup without manual CLI steps:
+
+- **One-click installer & updater (`Install-Arbiter.cmd`):** Downloads the latest archive from GitHub, verifies its SHA-256 checksum, extracts to `%LOCALAPPDATA%\Arbiter\app`, sets up `.venv`, creates Start Menu and Desktop shortcuts, and launches `START HERE Arbiter.bat`.
+  - Update in place: `Install-Arbiter.cmd --update` (preserves `data/`, `.venv/`, and local `config/scope.yaml`, `config/actions.yaml`, `config/airlock.yaml`).
+  - Verify installation: `Install-Arbiter.cmd --check-install`
+  - Install without auto-launch: `Install-Arbiter.cmd --no-launch`
+- **Standalone Local Control Plane (`arbiter ui` / `START HERE Arbiter.bat`):**
+  - Loopback-only (`127.0.0.1`) web console protected by a random per-session `X-Arbiter-Token` header and strict CSP.
+  - One-click **Initialize Local Hub** (creates Ed25519 hub key, TLS 1.3 cert, and scans local hardware), one-click **Freeze Hub (KILL)** / **Unfreeze**, live **Pending Approvals**, **Enrolled Nodes**, verified **Hash-Chained Audit Log**, **LAN Arbiters & Primary Election**, **Active Tasks & AI Token Budgets**, and a copy-paste **Connect Your AI** JSON snippet for Antigravity, Claude Code, ChatGPT, and Jarvis.
+
+## Opensky Adapter, LAN Clustering, Token Handover & Model Routing
+
+- **Policy-gated Opensky adapter (`src/arbiter/client/opensky.py`, `opensky_action`):** Enforces an explicit app allowlist (default: Wondershare Filmora, GNS3), hard-blocks sensitive system/credential windows and dangerous OS hotkeys, defaults to `dry_run: true`, enforces a minimum step pacing delay (`>= 250 ms`), and checks Arbiter's `KILL` file before every live step. Configured as `risk: high` in `config/actions.example.yaml`.
+- **LAN Cluster Election & Failover (`src/arbiter/cluster.py`):** Scans real CPU cores, physical RAM, NVIDIA GPU VRAM (`nvidia-smi` when present), and free disk space to score each machine and recommend the strongest Primary. Enforces a single **Green Light** (at most one Primary at a time, promoted by human approval). If the Primary misses heartbeats, the next-strongest healthy Standby promotes automatically and queues a read-only `status_probe` recovery check.
+- **Signed UDP LAN Discovery Beacon (`src/arbiter/discovery.py`):** Opt-in Ed25519-signed UDP presence beacon (port `8766`) with strict signature, size, and `<= 30s` freshness verification. Unenrolled peers are flagged `enrolled: false` so they cannot hijack Primary election.
+- **Load Shedding & 10% Token-Budget Handover (`src/arbiter/handover.py`):** Sheds new tasks away from overloaded agents. When an agent hits `<= 10%` remaining tokens, Arbiter saves its structured checkpoint, marks it `cooling_down` until `reset_at`, and automatically hands the task to the healthiest replacement agent.
+- **Evidence-Based AI Model Router (`src/arbiter/router.py`):** Tracks declared strengths/weaknesses and real observed outcomes (success rate, token usage, duration) per category (`coding`, `video_edit`, `cyber_audit`, `ui_automation`, `research`, `writing`). On failure (`escalate_failed_task`), Arbiter records the miss and reroutes to the next-best model.
+
+Note: Automated tests cover all of the modules above (`tests/test_opensky.py`, `tests/test_ui.py`, `tests/test_cluster.py`, `tests/test_discovery.py`, `tests/test_handover.py`, `tests/test_router.py`). Live multi-PC UDP switch broadcast and live desktop Opensky execution remain pending physical hardware testing.
 
 ## Rules
 

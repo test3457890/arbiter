@@ -497,6 +497,16 @@ def cmd_unkill(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    from arbiter.ui.server import run_ui_server
+
+    return run_ui_server(
+        Path(args.data),
+        port=int(args.port),
+        open_browser=not bool(args.no_browser),
+    )
+
+
 def cmd_policy_check(args: argparse.Namespace) -> int:
     from arbiter.policy.engine import PolicyEngine
 
@@ -611,6 +621,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("kill", help="freeze the hub").set_defaults(func=cmd_kill)
     sub.add_parser("unkill", help="unfreeze the hub").set_defaults(func=cmd_unkill)
+
+    s = sub.add_parser("ui", help="open the local loopback web control plane")
+    s.add_argument("--port", type=int, default=8780)
+    s.add_argument("--no-browser", action="store_true", help="do not open a browser tab automatically")
+    s.set_defaults(func=cmd_ui)
 
     s = sub.add_parser("policy-check", help="ask the policy engine about an action")
     s.add_argument("role")

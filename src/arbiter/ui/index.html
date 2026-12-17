@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbiter Local Control Plane</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --surface: #161d24;
+    --border: #2a3642;
+    --text: #e6edf3;
+    --muted: #93a4b5;
+    --ok: #2ea043;
+    --warn: #d29922;
+    --danger: #f85149;
+    --accent: #58a6ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.45;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-family: var(--mono);
+    letter-spacing: 0.02em;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+  }
+  .badge-ok { color: #7ee787; border-color: var(--ok); }
+  .badge-danger { color: #ffa198; border-color: var(--danger); }
+  .badge-warn { color: #e3b341; border-color: var(--warn); }
+  .bar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button {
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    padding: 6px 12px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: #1f2933;
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.danger { border-color: var(--danger); color: #ffa198; }
+  button.primary { border-color: var(--ok); color: #7ee787; }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 18px 20px 36px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+  }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+  }
+  section.wide { grid-column: 1 / -1; }
+  h2 {
+    margin: 0 0 10px;
+    font-size: 0.9rem;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .meta { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+  .row:first-child { border-top: 0; }
+  pre {
+    margin: 8px 0 0;
+    padding: 10px;
+    background: #0b0f13;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: #c9d1d9;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>ARBITER // LOCAL CONTROL PLANE</h1>
+    <div id="status-line" class="meta" role="status">Loading local hub state...</div>
+  </div>
+  <div class="bar-actions">
+    <span id="kill-badge" class="badge">CHECKING</span>
+    <button id="init-btn" type="button">Initialize Local Hub</button>
+    <button id="kill-btn" class="danger" type="button">Freeze Hub (KILL)</button>
+    <button id="unkill-btn" class="primary" type="button">Unfreeze Hub</button>
+    <button id="refresh-btn" type="button">Refresh</button>
+  </div>
+</header>
+
+<main>
+  <section class="wide" aria-labelledby="h-approvals">
+    <h2 id="h-approvals">Pending Approvals (Arbiter / Opensky / Video)</h2>
+    <div id="approvals-list" class="meta">Loading...</div>
+  </section>
+
+  <section class="wide" aria-labelledby="h-cluster">
+    <h2 id="h-cluster">LAN Arbiters &amp; Primary Election (One Green Light)</h2>
+    <div id="cluster-summary" class="meta"></div>
+    <div id="cluster-list" class="meta" style="margin-top:8px"></div>
+  </section>
+
+  <section class="wide" aria-labelledby="h-workforce">
+    <h2 id="h-workforce">Active Tasks, Load Routing &amp; AI Token Budgets (10% Auto-Handover)</h2>
+    <div id="workforce-agents" class="meta"></div>
+    <div id="workforce-tasks" class="meta" style="margin-top:8px"></div>
+    <div id="workforce-handovers" class="meta" style="margin-top:8px"></div>
+  </section>
+
+  <section aria-labelledby="h-nodes">
+    <h2 id="h-nodes">Hub Readiness &amp; Enrolled Nodes</h2>
+    <div id="readiness-line" class="meta"></div>
+    <div id="nodes-list" class="meta" style="margin-top:8px"></div>
+  </section>
+
+  <section aria-labelledby="h-audit">
+    <h2 id="h-audit">Hash-Chained Audit Log</h2>
+    <div id="audit-summary" class="meta"></div>
+    <div id="audit-list" class="meta" style="margin-top:8px"></div>
+  </section>
+
+  <section class="wide" aria-labelledby="h-ai">
+    <h2 id="h-ai">Connect Your AI (Antigravity, Claude Code, ChatGPT, Jarvis)</h2>
+    <p class="meta">Paste this local MCP + Arbiter configuration into your AI client so it can send compact JSON requests instead of running unmanaged commands. Nothing executes until approved above.</p>
+    <button id="copy-ai-btn" type="button">Copy AI Setup JSON</button>
+    <span id="copy-status" class="meta" role="status" style="margin-left:8px"></span>
+    <pre id="ai-snippet"></pre>
+  </section>
+</main>
+
+<script>
+const TOKEN = "__ARBITER_TOKEN__";
+const $ = id => document.getElementById(id);
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+async function api(path, body) {
+  const opts = { headers: { "X-Arbiter-Token": TOKEN } };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  return res.json();
+}
+
+function render(data) {
+  if (!data || data.error) {
+    $("status-line").textContent = (data && data.error) || "Could not load status.";
+    return;
+  }
+  $("status-line").textContent = `Data dir: ${data.data_dir} | Nodes: ${(data.nodes || []).length} | Pending approvals: ${data.pending_count || 0}`;
+  const badge = $("kill-badge");
+  badge.textContent = data.killed ? "FROZEN (KILL)" : "ACTIVE";
+  badge.className = "badge " + (data.killed ? "badge-danger" : "badge-ok");
+  $("kill-btn").disabled = !!data.killed;
+  $("unkill-btn").disabled = !data.killed;
+  $("init-btn").disabled = !!(data.hub_key_ready && data.hub_tls_ready);
+
+  $("readiness-line").textContent =
+    `Hub Ed25519 Key: ${data.hub_key_ready ? "READY" : "MISSING"} | TLS 1.3 Cert: ${data.hub_tls_ready ? "READY" : "MISSING"}`;
+
+  const appBox = $("approvals-list");
+  appBox.replaceChildren();
+  const approvals = data.approvals || [];
+  if (!approvals.length) {
+    appBox.textContent = "No pending or recent approval requests.";
+  } else {
+    for (const item of approvals) {
+      const row = el("div", "row");
+      const left = el("div", "");
+      const stepsCount = Array.isArray(item.steps) ? item.steps.length : 0;
+      left.appendChild(el("div", "", `[${String(item.status || "").toUpperCase()}] ${item.action} (${item.risk || "low"} risk, source: ${item.source || "unknown"}${item.target ? ", target: " + item.target : ""}${stepsCount ? ", " + stepsCount + " steps" : ""})`));
+      left.appendChild(el("div", "meta", item.summary || ""));
+      row.appendChild(left);
+      if (item.status === "pending") {
+        const btns = el("div", "bar-actions");
+        const okBtn = el("button", "primary", "Approve");
+        okBtn.type = "button";
+        okBtn.disabled = !!data.killed;
+        okBtn.onclick = async () => render(await api("/api/approve", { id: item.id, approve: true }));
+        const noBtn = el("button", "danger", "Deny");
+        noBtn.type = "button";
+        noBtn.onclick = async () => render(await api("/api/approve", { id: item.id, approve: false }));
+        btns.append(okBtn, noBtn);
+        row.appendChild(btns);
+      }
+      appBox.appendChild(row);
+    }
+  }
+
+  const cPeers = data.cluster_peers || [];
+  $("cluster-summary").textContent = cPeers.length
+    ? `Discovered peers: ${cPeers.length} | Recommended best machine: ${data.recommended_primary || "none"}`
+    : "No LAN Arbiter peers scanned yet. Click Initialize Local Hub to scan this machine.";
+  const cBox = $("cluster-list");
+  cBox.replaceChildren();
+  for (const p of cPeers) {
+    const row = el("div", "row");
+    const left = el("div", "");
+    const light = p.green_light ? "GREEN LIGHT (PRIMARY)" : (p.state === "down" ? "DOWN" : "STANDBY");
+    left.appendChild(el("div", "", `${p.node_id} (${p.host}) · ${light}`));
+    left.appendChild(el("div", "meta", `Score: ${p.score} | CPU: ${p.cpu_cores} cores | RAM: ${p.ram_gb} GB | Free disk: ${p.disk_free_gb} GB`));
+    row.appendChild(left);
+    if (!p.green_light && p.state !== "down") {
+      const btn = el("button", "primary", "Elect Primary");
+      btn.type = "button";
+      btn.onclick = async () => render(await api("/api/cluster/elect", { node_id: p.node_id }));
+      row.appendChild(btn);
+    }
+    cBox.appendChild(row);
+  }
+
+  const wfAgents = $("workforce-agents");
+  wfAgents.replaceChildren();
+  const agents = data.workforce_agents || [];
+  if (!agents.length) {
+    wfAgents.textContent = "No AI agents reporting token budgets yet.";
+  } else {
+    for (const a of agents) {
+      const row = el("div", "row");
+      const low = Number(a.remaining_pct) <= 10;
+      row.appendChild(el("span", "", `${a.agent_id} (${a.model} on ${a.node_id}) | Load: ${a.active_load}/${a.max_load} | Status: ${a.status}`));
+      row.appendChild(el("span", "badge " + (low ? "badge-warn" : "badge-ok"), `${a.remaining_pct}% tokens${a.reset_at ? " (resets " + a.reset_at + ")" : ""}`));
+      wfAgents.appendChild(row);
+    }
+  }
+
+  const wfTasks = $("workforce-tasks");
+  wfTasks.replaceChildren();
+  const tasks = data.workforce_tasks || [];
+  for (const t of tasks) {
+    const row = el("div", "row");
+    row.appendChild(el("span", "", `[${t.status}] ${t.title}`));
+    row.appendChild(el("span", "meta", `${t.assigned_agent || "unassigned"}${t.assigned_node ? " @ " + t.assigned_node : ""}${t.shed_from ? " (shed from " + t.shed_from + ")" : ""}`));
+    wfTasks.appendChild(row);
+  }
+
+  const wfHand = $("workforce-handovers");
+  wfHand.replaceChildren();
+  for (const h of (data.workforce_handovers || [])) {
+    const row = el("div", "row");
+    row.appendChild(el("span", "meta", `HANDOVER ${h.ts}: ${h.reason}${h.to_agent ? " -> " + h.to_agent : ""}`));
+    wfHand.appendChild(row);
+  }
+
+  const nodeBox = $("nodes-list");
+  nodeBox.replaceChildren();
+  const nodes = data.nodes || [];
+  if (!nodes.length) {
+    nodeBox.textContent = "No enrolled nodes yet. Run `arbiter keygen <name>` and `arbiter add-node` (or invite/join).";
+  } else {
+    for (const n of nodes) {
+      const row = el("div", "row");
+      row.appendChild(el("span", "", `${n.id} (${n.role})`));
+      row.appendChild(el("span", "meta", n.public_prefix || ""));
+      nodeBox.appendChild(row);
+    }
+  }
+
+  const hl = data.hub_log || {};
+  const al = data.action_log || {};
+  $("audit-summary").textContent =
+    `Hub chain: ${hl.verified ? "VERIFIED" : (hl.reason || "none")} | Action chain: ${al.verified ? "VERIFIED" : (al.reason || "none")}`;
+  const auditBox = $("audit-list");
+  auditBox.replaceChildren();
+  const events = [...(al.events || []), ...(hl.events || [])].slice(0, 10);
+  if (!events.length) {
+    auditBox.textContent = "No audit entries yet.";
+  } else {
+    for (const ev of events) {
+      const d = ev.event || {};
+      const row = el("div", "row");
+      row.appendChild(el("span", "meta", `#${ev.seq} ${ev.ts || ""} | ${d.event || "event"}${d.action ? " (" + d.action + ")" : ""}${d.approval ? " | approval=" + d.approval : ""}`));
+      auditBox.appendChild(row);
+    }
+  }
+
+  $("ai-snippet").textContent = data.ai_setup_snippet || "";
+}
+
+async function refresh() { render(await api("/api/status")); }
+$("refresh-btn").onclick = refresh;
+$("kill-btn").onclick = async () => render(await api("/api/kill", { killed: true }));
+$("unkill-btn").onclick = async () => {
+  if (!window.confirm("Unfreeze Arbiter hub and allow traffic/approvals again?")) return;
+  render(await api("/api/kill", { killed: false }));
+};
+$("init-btn").onclick = async () => render(await api("/api/init-lab", {}));
+$("copy-ai-btn").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("ai-snippet").textContent);
+    $("copy-status").textContent = "Copied to clipboard.";
+  } catch {
+    $("copy-status").textContent = "Select and copy the snippet below.";
+  }
+};
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
