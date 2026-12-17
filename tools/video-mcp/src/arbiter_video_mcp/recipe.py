@@ -27,7 +27,7 @@ class ClipSpec:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ClipSpec:
         if not isinstance(raw, dict):
-            raise ValueError("each clip must be a JSON object")
+            raise TypeError("each clip must be a JSON object")
         path = str(raw.get("path") or "").strip()
         if not path:
             raise ValueError("clip requires a non-empty 'path'")
@@ -60,7 +60,7 @@ class TitleSpec:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> TitleSpec:
         if not isinstance(raw, dict):
-            raise ValueError("each title must be a JSON object")
+            raise TypeError("each title must be a JSON object")
         text = str(raw.get("text") or "").strip()[:160]
         if not text:
             raise ValueError("title requires non-empty 'text'")
@@ -84,7 +84,7 @@ class BrollRequest:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> BrollRequest:
         if not isinstance(raw, dict):
-            raise ValueError("each broll item must be a JSON object")
+            raise TypeError("each broll item must be a JSON object")
         prompt = str(raw.get("prompt") or "").strip()[:300]
         if not prompt:
             raise ValueError("broll request requires non-empty 'prompt'")
@@ -116,7 +116,7 @@ class EditRecipe:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> EditRecipe:
         if not isinstance(raw, dict):
-            raise ValueError("recipe must be a JSON object")
+            raise TypeError("recipe must be a JSON object")
         title = str(raw.get("title") or "").strip()[:120]
         if not title:
             raise ValueError("recipe requires a non-empty 'title'")
@@ -183,6 +183,7 @@ def probe_clip(path_str: str) -> dict[str, Any]:
             "-show_streams",
             str(p),
         ],
+        check=False,
         capture_output=True,
         text=True,
         timeout=15,

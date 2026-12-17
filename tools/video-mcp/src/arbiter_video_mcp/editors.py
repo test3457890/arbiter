@@ -27,7 +27,7 @@ SUPPORTED_EDITORS: frozenset[str] = frozenset({
 
 
 def _frames_tc(seconds: float, fps: int) -> str:
-    total_frames = max(0, int(round(seconds * fps)))
+    total_frames = max(0, round(seconds * fps))
     ff = total_frames % fps
     total_s = total_frames // fps
     ss = total_s % 60
@@ -66,8 +66,8 @@ def build_premiere_xml(recipe: EditRecipe) -> str:
     cursor_frames = 0
     clip_xml: list[str] = []
     for idx, clip in enumerate(recipe.clips, start=1):
-        in_f = int(round(clip.start_s * fps))
-        out_f = int(round((clip.end_s if clip.end_s is not None else clip.start_s + 10.0) * fps))
+        in_f = round(clip.start_s * fps)
+        out_f = round((clip.end_s if clip.end_s is not None else clip.start_s + 10.0) * fps)
         dur_f = max(1, out_f - in_f)
         start_f = cursor_frames
         end_f = cursor_frames + dur_f

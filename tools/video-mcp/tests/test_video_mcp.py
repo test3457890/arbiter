@@ -120,6 +120,7 @@ def test_stdio_mcp_roundtrip_compatible_with_jarvis(tmp_path: Path):
     payload = "\n".join(json.dumps(r) for r in requests) + "\n"
     proc = subprocess.run(
         [sys.executable, str(server_py)],
+        check=False,
         input=payload,
         text=True,
         capture_output=True,

@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +25,7 @@ from .recipe import BrollRequest, EditRecipe
 
 
 def _format_srt_ts(seconds: float) -> str:
-    ms = int(round(seconds * 1000))
+    ms = round(seconds * 1000)
     hrs, rem = divmod(ms, 3_600_000)
     mins, rem = divmod(rem, 60_000)
     secs, ms = divmod(rem, 1000)
@@ -164,7 +164,7 @@ def request_openhiggsfield_broll(
             "endpoint": clean_url or "(unconfigured - set endpoint_url for live OpenHiggsfield)",
             "payload": payload,
         }
-    if not (clean_url.startswith("http://127.0.0.1") or clean_url.startswith("http://localhost") or clean_url.startswith("https://")):
+    if not clean_url.startswith(("http://127.0.0.1", "http://localhost", "https://")):
         raise ValueError("OpenHiggsfield endpoint_url must use http://127.0.0.1, http://localhost, or https://")
     req = urllib.request.Request(
         clean_url,
@@ -205,7 +205,7 @@ def submit_to_arbiter_queue(
             items = []
     entry = {
         "id": uuid.uuid4().hex[:12],
-        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": "arbiter-video-mcp",
         "action": str(action).strip()[:80],
         "target": str(target).strip()[:120],
