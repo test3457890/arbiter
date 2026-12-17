@@ -1,0 +1,21 @@
+# Opt-in One-Shot Air-Lock Transfer Channel configuration.
+#
+# Disabled by default (enabled: false). Enabling this channel does NOT alter
+# or relax Arbiter's existing MAX_FRAME_BYTES, MAX_BODY, or message policy
+# checks. It operates as an isolated, single-use transfer gate:
+#   - Allows at most one artifact payload per session.
+#   - Enforces allowed_senders, allowed_receivers, and a strict byte cap.
+#   - Always writes payloads with a .quarantine suffix (never executed or
+#     auto-extracted) and verifies the SHA-256 digest before finalizing.
+#   - Immediately closes the gate and severs the transport upon SHA-256 ACK
+#     or on any error, hash mismatch, size violation, or unauthorized peer.
+
+airlock_transfer:
+  enabled: false
+  max_bytes: 26214400  # 25 MiB default cap
+  quarantine_dir: "./quarantine"
+  audit_log_path: "./airlock.log.jsonl"
+  allowed_senders: []
+  #  - node-alpha
+  allowed_receivers: []
+  #  - node-bravo
