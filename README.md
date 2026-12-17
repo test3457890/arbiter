@@ -152,7 +152,7 @@ prompt and is for automated tests only. If you use a custom data folder, pass
 | `arbiter verify-log data/hub.log.jsonl` | check the log hash chain |
 | `arbiter policy-check ROLE ACTION --target X` | ask the policy engine |
 | `arbiter kill` / `arbiter unkill` | freeze or unfreeze the hub |
-| `arbiter ui [--port 8780] [--no-browser]` | open the loopback-only (`127.0.0.1`) web control plane |
+| `arbiter ui [--port 0] [--no-browser]` | open the loopback-only (`127.0.0.1`) control plane on a random dynamic port |
 
 Chat commands: `/to NODE`, `/ai TEXT` (wakes an agent), `/hs TEXT` (handshake), `/status`,
 `/do ACTION JSON` (action request), `/quit`.
@@ -201,7 +201,8 @@ For first-time Windows users who want an out-of-the-box setup without manual CLI
   - Verify installation: `Install-Arbiter.cmd --check-install`
   - Install without auto-launch: `Install-Arbiter.cmd --no-launch`
 - **Standalone Local Control Plane (`arbiter ui` / `START HERE Arbiter.bat`):**
-  - Loopback-only (`127.0.0.1`) web console protected by a random per-session `X-Arbiter-Token` header and strict CSP.
+  - Loopback-only (`127.0.0.1`) console bound to a random OS-assigned ephemeral port (`--port 0` by default) so no static port is exposed, protected by a random per-session `X-Arbiter-Token` header and strict CSP.
+  - Launches cleanly via `pythonw.exe` in a standalone Edge/Chrome `--app` desktop window with no terminal window popping up.
   - One-click **Initialize Local Hub** (creates Ed25519 hub key, TLS 1.3 cert, and scans local hardware), one-click **Freeze Hub (KILL)** / **Unfreeze**, live **Pending Approvals**, **Enrolled Nodes**, verified **Hash-Chained Audit Log**, **LAN Arbiters & Primary Election**, **Active Tasks & AI Token Budgets**, and a copy-paste **Connect Your AI** JSON snippet for Antigravity, Claude Code, ChatGPT, and Jarvis.
 
 ## Opensky Adapter, LAN Clustering, Token Handover & Model Routing

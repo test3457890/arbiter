@@ -11,7 +11,10 @@ Security boundaries:
 from __future__ import annotations
 
 import json
+import os
 import secrets
+import shutil
+import subprocess
 import threading
 import webbrowser
 from datetime import UTC, datetime
@@ -170,7 +173,7 @@ def build_status(data_dir: Path, video_mcp_path: str = "") -> dict[str, Any]:
 def create_ui_server(
     data_dir: Path,
     *,
-    port: int = 8780,
+    port: int = 0,
     token: str | None = None,
     video_mcp_path: str = "",
 ) -> tuple[ThreadingHTTPServer, str]:
@@ -295,13 +298,43 @@ def create_ui_server(
     return server, session_token
 
 
-def run_ui_server(data_dir: Path, *, port: int = 8780, open_browser: bool = True) -> int:
+def _open_app_window(url: str) -> None:
+    """Open Arbiter in a clean chromeless desktop app window (Edge/Chrome --app), falling back to default browser."""
+    if os.name == "nt":
+        candidates = [
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        ]
+        for exe in candidates:
+            if exe.is_file():
+                try:
+                    subprocess.Popen(
+                        [str(exe), f"--app={url}"],
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    return
+                except OSError:
+                    continue
+    for name in ("msedge", "google-chrome", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            try:
+                subprocess.Popen([found, f"--app={url}"])
+                return
+            except OSError:
+                continue
+    webbrowser.open(url)
+
+
+def run_ui_server(data_dir: Path, *, port: int = 0, open_browser: bool = True) -> int:
     server, _ = create_ui_server(data_dir, port=port)
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
-    print(f"Arbiter local console listening on {url} (loopback only)")
+    print(f"Arbiter local console listening on {url} (dynamic loopback port)")
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.3, lambda: _open_app_window(url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

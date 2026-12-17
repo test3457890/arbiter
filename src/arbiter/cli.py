@@ -622,9 +622,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("kill", help="freeze the hub").set_defaults(func=cmd_kill)
     sub.add_parser("unkill", help="unfreeze the hub").set_defaults(func=cmd_unkill)
 
-    s = sub.add_parser("ui", help="open the local loopback web control plane")
-    s.add_argument("--port", type=int, default=8780)
-    s.add_argument("--no-browser", action="store_true", help="do not open a browser tab automatically")
+    s = sub.add_parser("ui", help="open the local loopback web control plane on a dynamic port")
+    s.add_argument("--port", type=int, default=0, help="0 chooses a random ephemeral loopback port (default)")
+    s.add_argument("--no-browser", action="store_true", help="do not open an app window automatically")
     s.set_defaults(func=cmd_ui)
 
     s = sub.add_parser("policy-check", help="ask the policy engine about an action")

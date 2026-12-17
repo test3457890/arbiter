@@ -185,21 +185,33 @@ try {
             $programs = [Environment]::GetFolderPath('Programs')
             $desktop = [Environment]::GetFolderPath('Desktop')
             $shell = New-Object -ComObject WScript.Shell
+            $venvPyw = Join-Path $appDir '.venv\Scripts\pythonw.exe'
             foreach ($dir in @($programs, $desktop)) {
                 $shortcutPath = Join-Path $dir 'Arbiter.lnk'
                 $shortcut = $shell.CreateShortcut($shortcutPath)
-                $shortcut.TargetPath = (Join-Path $appDir 'START HERE Arbiter.bat')
+                if (Test-Path -LiteralPath $venvPyw -PathType Leaf) {
+                    $shortcut.TargetPath = $venvPyw
+                    $shortcut.Arguments = '-m arbiter ui'
+                } else {
+                    $shortcut.TargetPath = (Join-Path $appDir 'START HERE Arbiter.bat')
+                    $shortcut.Arguments = ''
+                }
                 $shortcut.WorkingDirectory = $appDir
-                $shortcut.Description = 'Arbiter Local Control Plane'
+                $shortcut.Description = 'Arbiter Local Control Plane (dynamic port, no terminal window)'
                 $shortcut.Save()
             }
-            Write-Host 'Shortcuts ready in Start Menu and Desktop.'
+            Write-Host 'Shortcuts ready in Start Menu and Desktop (windowless app launch).'
         }
 
         if (-not $noLaunch) {
-            $launcher = Join-Path $appDir 'START HERE Arbiter.bat'
+            $venvPyw = Join-Path $appDir '.venv\Scripts\pythonw.exe'
             Write-Host 'Launching Arbiter Local Control Plane...'
-            Start-Process -FilePath $launcher -WorkingDirectory $appDir
+            if (Test-Path -LiteralPath $venvPyw -PathType Leaf) {
+                Start-Process -FilePath $venvPyw -ArgumentList '-m', 'arbiter', 'ui' -WorkingDirectory $appDir
+            } else {
+                $launcher = Join-Path $appDir 'START HERE Arbiter.bat'
+                Start-Process -FilePath $launcher -WorkingDirectory $appDir -WindowStyle Hidden
+            }
         }
     }
 } catch {
