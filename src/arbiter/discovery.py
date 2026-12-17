@@ -80,7 +80,7 @@ def verify_beacon(
     pub_hex = packet.get("pub")
     ts_str = packet.get("ts")
     if not isinstance(sig, str) or not isinstance(pub_hex, str) or not isinstance(ts_str, str):
-        raise ValueError("beacon missing sig, pub, or ts")
+        raise TypeError("beacon missing sig, pub, or ts")
 
     body = {k: v for k, v in packet.items() if k != "sig"}
     try:
@@ -199,5 +199,5 @@ class LanBeaconService:
                     continue
                 try:
                     process_beacon_packet(self.data_dir, raw)
-                except ValueError:
+                except (ValueError, TypeError):
                     continue

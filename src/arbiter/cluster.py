@@ -32,7 +32,7 @@ def _now_iso(dt: datetime | None = None) -> str:
 
 
 def _parse_iso(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(UTC)
+    return datetime.fromisoformat(ts).astimezone(UTC)
 
 
 def _detect_ram_gb() -> float:
@@ -73,6 +73,7 @@ def _detect_gpu() -> tuple[str, float]:
     try:
         proc = subprocess.run(
             [smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            check=False,
             capture_output=True,
             text=True,
             timeout=5,

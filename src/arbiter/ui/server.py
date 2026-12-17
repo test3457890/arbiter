@@ -182,7 +182,7 @@ def create_ui_server(
     rendered_html = html_template.replace("__ARBITER_TOKEN__", session_token).encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
         def _host_ok(self) -> bool:
@@ -201,7 +201,7 @@ def create_ui_server(
             self.end_headers()
             self.wfile.write(raw)
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             if not self._host_ok():
                 return self._send_json({"error": "forbidden host"}, 403)
             if self.path in ("/", "/index.html"):
@@ -222,7 +222,7 @@ def create_ui_server(
                 return self._send_json(build_status(root, video_mcp_path=video_mcp_path))
             self._send_json({"error": "not found"}, 404)
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             if not self._host_ok() or not self._authed():
                 return self._send_json({"error": "unauthorized"}, 403)
             try:

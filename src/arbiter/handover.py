@@ -29,7 +29,7 @@ def _now_iso(dt: datetime | None = None) -> str:
 
 
 def _parse_iso(ts: str) -> datetime:
-    return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(UTC)
+    return datetime.fromisoformat(ts).astimezone(UTC)
 
 
 def _state_path(data_dir: Path) -> Path:

@@ -39,7 +39,6 @@ def test_escalate_failed_task_reroutes_away_from_failing_model(tmp_path: Path):
     set_agent_profile(tmp_path, agent_id="claude-1", strengths=["coding", "cyber_audit"])
 
     routed = route_and_assign_task(tmp_path, title="Audit Ed25519 replay window", category="cyber_audit")
-    task_id = routed["task"]["task_id"]
     first_agent = routed["task"]["assigned_agent"]
     assert first_agent == "claude-1"
 
