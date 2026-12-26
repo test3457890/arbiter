@@ -27,11 +27,11 @@
 
 - Branch: `feat/communication-integrity-exercise`
 - Baseline `main` SHA: `cc4a4086e824935d2bf1016b6da7017f7540c1cf`
-- Feature commit SHA: recorded in the follow-up commit containing the Draft PR URL.
+- Feature commit SHA: `c3dbb0fa066a98d48e43a09b0d31b039445d3fc6`
 
 ## Pull request link
 
-- Pending creation immediately after push.
+- Draft PR #4: https://github.com/test3457890/arbiter/pull/4
 
 ## Tests performed and actual results
 
