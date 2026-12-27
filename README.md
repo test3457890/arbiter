@@ -194,9 +194,11 @@ is written to the action audit log printed on startup. Details:
 
 ## Windows Installer, Updater & Standalone UI
 
+Updating an existing install requires the independently trusted digest in `ARBITER_EXPECTED_SHA256`; the initial unsigned development install explicitly warns and requires consent. A digest calculated from the downloaded file alone is not verification. Close the app and retain a separate backup of its keys, policy and data. Failed replacements attempt to restore the previous installation; an interrupted or failed recovery keeps the backup for manual review. No production signing key is provisioned.
+
 For first-time Windows users who want an out-of-the-box setup without manual CLI steps:
 
-- **One-click installer & updater (`Install-Arbiter.cmd`):** Downloads the latest archive from GitHub, verifies its SHA-256 checksum, extracts to `%LOCALAPPDATA%\Arbiter\app`, sets up `.venv`, creates Start Menu and Desktop shortcuts, and launches `START HERE Arbiter.bat`.
+- **One-click installer & updater (`Install-Arbiter.cmd`):** Downloads the GitHub archive, checks it against an independently supplied SHA-256 when provided (required for existing updates), extracts to `%LOCALAPPDATA%\Arbiter\app`, sets up `.venv`, creates Start Menu and Desktop shortcuts, and launches `START HERE Arbiter.bat`.
   - Update in place: `Install-Arbiter.cmd --update` (preserves `data/`, `.venv/`, and local `config/scope.yaml`, `config/actions.yaml`, `config/airlock.yaml`).
   - Verify installation: `Install-Arbiter.cmd --check-install`
   - Install without auto-launch: `Install-Arbiter.cmd --no-launch`

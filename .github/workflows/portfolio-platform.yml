@@ -1,0 +1,17 @@
+name: Arbiter updater fixture
+on:
+  pull_request:
+    paths: ['Install-Arbiter.cmd', 'tests/installer-update-fixture.ps1', '.github/workflows/portfolio-platform.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify installer against local synthetic packages
+        shell: powershell
+        run: .\tests\installer-update-fixture.ps1
