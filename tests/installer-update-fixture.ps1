@@ -67,3 +67,6 @@ try {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+# Expected non-zero child exits were asserted above; return success for the fixture itself.
+exit 0
