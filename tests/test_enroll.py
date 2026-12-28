@@ -385,6 +385,10 @@ def test_node_refuses_other_cert_issued_by_pinned_key(folders, tmp_path):
         .not_valid_before(now - timedelta(minutes=1))
         .not_valid_after(now + timedelta(days=1))
         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False)
+        # Newer Python rejects a leaf without this before the pin is ever checked.
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False
+        )
         .sign(ca_key, hashes.SHA256())
     )
     other = tmp_path / "leaf"

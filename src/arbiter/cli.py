@@ -522,6 +522,44 @@ def cmd_policy_check(args: argparse.Namespace) -> int:
     return 0 if d.allowed else 1
 
 
+def cmd_exercise(args: argparse.Namespace) -> int:
+    import json
+
+    from arbiter.exercise import (
+        ExerciseConfig,
+        list_exercise_cases,
+        review_exercise_audit,
+        run_exercise,
+    )
+
+    if args.list:
+        print(json.dumps(list_exercise_cases(), indent=2))
+        return 0
+    if args.audit_review:
+        summary = review_exercise_audit(args.audit_review)
+        print(json.dumps(summary, indent=2))
+        return 0 if summary["chain_valid"] else 1
+    if args.run:
+        if not args.workspace:
+            raise SystemExit("--workspace is required when using --run")
+        try:
+            cfg = ExerciseConfig(host=args.host)
+            report = run_exercise(args.workspace, config=cfg, reset=True)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
+        print(json.dumps(
+            {
+                "session": report["session"],
+                "audit_log": report["audit_log"],
+                "chain_valid": report["audit_summary"]["chain_valid"],
+                "outcome_counts": report["audit_summary"]["outcome_counts"],
+            },
+            indent=2,
+        ))
+        return 0 if report["audit_summary"]["chain_valid"] else 1
+    raise SystemExit("Specify --list, --run --workspace DIR, or --audit-review LOG_PATH")
+
+
 # ---------- parser ----------
 
 def _default_cfg(name: str) -> str:
@@ -636,6 +674,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--scope", default=_default_cfg("scope"))
     s.add_argument("--actions", default=_default_cfg("actions"))
     s.set_defaults(func=cmd_policy_check)
+
+    s = sub.add_parser("exercise", help="run loopback-only synthetic comm-integrity teaching cases")
+    s.add_argument("--list", action="store_true", help="list the synthetic teaching cases")
+    s.add_argument("--run", action="store_true", help="run the exercise in an isolated workspace")
+    s.add_argument("--workspace", help="isolated output directory for --run")
+    s.add_argument("--host", default="127.0.0.1", help="loopback host only (default: 127.0.0.1)")
+    s.add_argument("--audit-review", help="verify and summarize an exercise audit JSONL file")
+    s.set_defaults(func=cmd_exercise)
     return p
 
 
