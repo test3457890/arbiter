@@ -85,6 +85,9 @@ function Ensure-Venv($rootDir) {
 
 $lock = $null
 $stage = $null
+$backupDir = $null
+$keepStage = $false
+$committed = $false
 $status = 0
 
 try {
@@ -101,6 +104,12 @@ try {
     [IO.Directory]::CreateDirectory($install) | Out-Null
     $lock = [IO.File]::Open((Join-Path $install 'setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 
+    # A terminated previous update may have left the original app in its staging directory.
+    $interrupted = @(Get-ChildItem -LiteralPath $install -Directory -Filter 'setup-*' | Where-Object {
+        Test-Path -LiteralPath (Join-Path $_.FullName 'previous-app') -PathType Container
+    })
+    if ($interrupted.Count) { throw "A prior update has a recoverable backup. Inspect $($interrupted[0].FullName) before continuing." }
+
     if ($checkOnly) {
         if (-not (Test-Path -LiteralPath $ready -PathType Leaf)) {
             throw "Arbiter is not installed at: $install"
@@ -110,6 +119,16 @@ try {
     } else {
         $needsInstall = $forceUpdate -or (-not (Test-Path -LiteralPath $ready -PathType Leaf)) -or (-not (Test-Path -LiteralPath $appDir -PathType Container))
         if ($needsInstall) {
+            $expected = ([string]$env:ARBITER_EXPECTED_SHA256).Trim().ToLowerInvariant()
+            if ($expected -and $expected -notmatch '^[0-9a-f]{64}$') { throw 'ARBITER_EXPECTED_SHA256 must be a SHA-256 digest.' }
+            if ((Test-Path -LiteralPath $appDir -PathType Container) -and -not $expected) {
+                throw 'Updating an existing installation requires an independently trusted archive SHA-256 in ARBITER_EXPECTED_SHA256. Use a reviewed package or source checkout.'
+            }
+            if (-not $expected) {
+                if ((Read-Host 'This initial development archive is not independently signed or verified. Type INSTALL to continue') -cne 'INSTALL') {
+                    throw 'Unverified development install declined.'
+                }
+            }
             $stage = Join-Path $install ('setup-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             [IO.Directory]::CreateDirectory($stage) | Out-Null
             $archive = Join-Path $stage 'arbiter-main.zip'
@@ -131,6 +150,12 @@ try {
                 $stream.Dispose()
                 $digest.Dispose()
             }
+
+            if ($expected -and $zipSha256 -cne $expected) {
+                throw 'Archive SHA-256 does not match the trusted expected digest. Nothing was extracted.'
+            }
+            if ($expected) { Write-Host 'Archive matched the expected SHA-256.' }
+            else { Write-Warning 'Archive fingerprint recorded only; independent integrity was not verified.' }
 
             Write-Host 'Extracting package...'
             Invoke-Checked $tar @('-xf', $archive, '-C', $unpack)
@@ -171,10 +196,22 @@ try {
             $meta = @{
                 source_url   = $zipUrl
                 zip_sha256   = $zipSha256
+                integrity_verified = [bool]$expected
                 installed_at = (Get-Date).ToUniversalTime().ToString('o')
                 app_dir      = $appDir
             } | ConvertTo-Json -Depth 3
-            [IO.File]::WriteAllText($ready, $meta)
+            $newMeta = Join-Path $stage 'installed.new.json'
+            [IO.File]::WriteAllText($newMeta, $meta)
+            if ([IO.File]::Exists($ready)) { [IO.File]::Replace($newMeta, $ready, [NullString]::Value) }
+            else { [IO.File]::Move($newMeta, $ready) }
+            $committed = $true
+            if ($backupDir -and (Test-Path -LiteralPath $backupDir)) {
+                $history = Join-Path $install 'program-backups'
+                [IO.Directory]::CreateDirectory($history) | Out-Null
+                $destination = Join-Path $history ('backup-' + [guid]::NewGuid().ToString('N'))
+                try { [IO.Directory]::Move($backupDir, $destination); Write-Host "Previous installation: $destination" }
+                catch { $keepStage = $true; Write-Warning "Previous installation retained in $backupDir." }
+            }
             Write-Host "Installed Arbiter to $appDir (ZIP SHA-256: $zipSha256)"
         } else {
             Test-InstalledApp $appDir
@@ -215,11 +252,23 @@ try {
         }
     }
 } catch {
+    if (-not $committed -and $backupDir -and (Test-Path -LiteralPath $backupDir)) {
+        try {
+            if (Test-Path -LiteralPath $appDir) {
+                [IO.Directory]::Move($appDir, (Join-Path $stage 'failed-app'))
+            }
+            [IO.Directory]::Move($backupDir, $appDir)
+            Write-Warning 'Restored the previous installation after a failed update.'
+        } catch {
+            $keepStage = $true
+            Write-Warning "Automatic recovery could not finish. Original backup retained at $backupDir. Do not start the app until restored."
+        }
+    }
     [Console]::Error.WriteLine($_.Exception.Message)
     [Console]::Error.WriteLine('Setup did not finish. Resolve the error above and run setup again.')
     $status = 1
 } finally {
-    if ($stage -and (Split-Path -LiteralPath $stage) -eq $install -and (Test-Path -LiteralPath $stage)) {
+    if (-not $keepStage -and $stage -and (Split-Path -LiteralPath $stage) -eq $install -and (Test-Path -LiteralPath $stage)) {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($lock) { $lock.Dispose() }
