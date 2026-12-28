@@ -9,6 +9,10 @@ Agents sleep until a message that needs them arrives.
 Status: Phase 0 (scaffold) and Phase 1 (hub + client on localhost) built.
 See [TASKS.md](TASKS.md) and [docs/roadmap.md](docs/roadmap.md).
 
+## Jarvis reference route review
+
+See [local reference routing review](docs/reference-routing.md) for the non-executable review adapter.
+
 ## Quick start (Windows, PowerShell)
 
 ```powershell

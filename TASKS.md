@@ -58,3 +58,6 @@ Status: TODO / DOING / DONE / BLOCKED. One line each.
 - DONE  T23 GPU-aware hardware scoring, single Green Light primary election, failover (`src/arbiter/cluster.py`), and signed UDP LAN discovery beacon (`src/arbiter/discovery.py`) (`tests/test_cluster.py`, `tests/test_discovery.py`). Live two-PC switch test pending hardware.
 - DONE  T24 Load shedding, 10% token-budget checkpoint handover (`src/arbiter/handover.py`), and evidence-based AI model capability router (`src/arbiter/router.py`) (`tests/test_handover.py`, `tests/test_router.py`).
 - DONE  T25 Loopback-only synthetic communication-integrity teaching exercise (`src/arbiter/exercise.py`, `arbiter exercise` CLI, `tests/test_exercise.py`, `docs/communication-integrity-exercise.md`). Draft PR pending CI and cross-check.
+
+## Reference orchestration
+- DOING T26 Local Jarvis reference plan review; independent AI cross-check and CI required before merge.
