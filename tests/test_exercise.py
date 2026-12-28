@@ -100,3 +100,30 @@ def test_exercise_cli_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[s
 
     with pytest.raises(SystemExit):
         cli_main(["exercise", "--run", "--workspace", str(ws), "--host", "0.0.0.0"])
+
+
+def test_exercise_never_deletes_files_it_did_not_create(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = tmp_path / "real_folder"
+    (ws / "nested").mkdir(parents=True)
+    (ws / "nested" / "keep.txt").write_text("keep", encoding="utf-8")
+    # The same name as an exercise output must not make the folder eligible.
+    (ws / "audit.jsonl").write_text("real log\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="did not create"):
+        cli_main(["exercise", "--run", "--workspace", str(ws)])
+    assert (ws / "nested" / "keep.txt").read_text(encoding="utf-8") == "keep"
+    assert (ws / "audit.jsonl").read_text(encoding="utf-8") == "real log\n"
+
+
+def test_exercise_rerun_resets_only_its_own_files(tmp_path: Path) -> None:
+    ws = tmp_path / "exercise_ws"
+    first = run_exercise(ws)
+    (ws / "notes.txt").write_text("instructor notes", encoding="utf-8")
+    second = run_exercise(ws)
+    assert (ws / "notes.txt").read_text(encoding="utf-8") == "instructor notes"
+    assert second["audit_summary"]["chain_valid"] is True
+    assert len(second["results"]) == len(first["results"])
+    log_lines = Path(second["audit_log"]).read_text(encoding="utf-8").splitlines()
+    assert len(log_lines) == len(second["results"])

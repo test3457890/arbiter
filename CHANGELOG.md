@@ -9,3 +9,5 @@ Unreleased engineering changes are recorded below.
 - Added `arbiter exercise` CLI subcommand (`--list`, `--run --workspace`, `--host`, `--audit-review`) in `src/arbiter/cli.py`.
 - Added `tests/test_exercise.py`, `docs/communication-integrity-exercise.md`, `docs/ai-handoff.md`, and `T25` in `TASKS.md`.
 - Kept all rights reserved with no `LICENSE` file per `D01` and zero em dashes per `DEVELOPMENT_STANDARD.md`.
+- Changed `arbiter exercise --run` to refuse a folder that already holds files it did not create. It previously deleted everything in the named folder.
+- Fixed a test certificate that newer Python versions rejected before the exact-certificate pin was reached.

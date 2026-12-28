@@ -26,6 +26,8 @@ Run the exercise inside an isolated workspace directory (loopback only; agent ac
 arbiter exercise --run --workspace /tmp/arbiter-lab --host 127.0.0.1
 ```
 
+The workspace must be a new or empty folder, or one an earlier exercise created. The command refuses any other folder, and a rerun replaces only the exercise's own three files.
+
 Verify and summarize an existing exercise audit log:
 
 ```bash

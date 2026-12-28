@@ -9,7 +9,6 @@ of production security assurance.
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,6 +27,9 @@ PROTOTYPE_DISCLAIMER = (
 )
 
 EXERCISE_SESSION = "lab-comm-integrity-01"
+
+WORKSPACE_MARKER = ".arbiter-exercise"
+WORKSPACE_FILES = ("audit.jsonl", "exercise-report.json", "exercise-debrief.md")
 
 SYNTHETIC_CASES: tuple[dict[str, str], ...] = (
     {
@@ -89,13 +91,26 @@ def list_exercise_cases() -> list[dict[str, str]]:
 
 
 def reset_workspace(workspace_dir: Path) -> Path:
-    """Clean and recreate an isolated exercise directory safely."""
+    """Prepare an exercise folder, removing only files an earlier exercise wrote.
+
+    A folder that already holds anything is refused unless it carries the
+    exercise marker, so naming the wrong folder never deletes its contents.
+    """
     target = workspace_dir.expanduser().resolve()
     if target.name in {"", "/", "home", "tmp"} or len(target.parts) < 3:
         raise ValueError(f"Refusing to reset unsafe workspace path: {target}")
-    if target.exists():
-        shutil.rmtree(target)
+    if target.exists() and not target.is_dir():
+        raise ValueError(f"Workspace is not a folder: {target}")
+    marker = target / WORKSPACE_MARKER
+    if target.is_dir() and any(target.iterdir()) and not marker.is_file():
+        raise ValueError(
+            f"Refusing to use {target}: it already holds files that this exercise "
+            "did not create. Choose a new or empty folder."
+        )
     target.mkdir(parents=True, exist_ok=True)
+    for name in WORKSPACE_FILES:
+        (target / name).unlink(missing_ok=True)
+    marker.write_text("Created by arbiter exercise.\n", encoding="utf-8")
     return target
 
 
