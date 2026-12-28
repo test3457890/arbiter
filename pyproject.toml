@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # pytest MIT, ruff MIT, jsonschema MIT (verify before release)
-dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4"]
+dev = ["pytest>=9.2.0", "ruff>=0.6", "jsonschema>=4"]
 
 [project.scripts]
 arbiter = "arbiter.cli:main"
