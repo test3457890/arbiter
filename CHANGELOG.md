@@ -2,6 +2,8 @@
 
 Unreleased engineering changes are recorded below.
 
+- Development candidate: bounded local review of Jarvis reference route plans (no hub dispatch, external access or task execution). See docs/reference-routing.md.
+
 ## Unreleased (branch `feat/communication-integrity-exercise`)
 
 - Added `src/arbiter/exercise.py`: loopback-only synthetic communication-integrity teaching exercise with 5 deterministic cases (verified provenance, valid signature missing operational context, tampered signature rejection, replay/stale timestamp rejection, malformed schema and unbounded `action:run_shell` policy block).

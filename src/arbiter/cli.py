@@ -560,6 +560,20 @@ def cmd_exercise(args: argparse.Namespace) -> int:
     raise SystemExit("Specify --list, --run --workspace DIR, or --audit-review LOG_PATH")
 
 
+def cmd_reference_plan(args: argparse.Namespace) -> int:
+    import json
+
+    from arbiter.reference_plan import review_file
+
+    try:
+        print(json.dumps(review_file(args.file), indent=2))
+        return 0
+    except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
+        # Do not echo paths, scope, or contents from rejected local input.
+        print("Reference plan rejected. Verify the file, scope and route in Jarvis.", file=sys.stderr)
+        return 1
+
+
 # ---------- parser ----------
 
 def _default_cfg(name: str) -> str:
@@ -664,6 +678,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=0, help="0 chooses a random ephemeral loopback port (default)")
     s.add_argument("--no-browser", action="store_true", help="do not open an app window automatically")
     s.set_defaults(func=cmd_ui)
+
+    s = sub.add_parser("reference-plan", help="review one local Jarvis route plan; never dispatch")
+    s.add_argument("file", type=Path)
+    s.set_defaults(func=cmd_reference_plan)
 
     s = sub.add_parser("policy-check", help="ask the policy engine about an action")
     s.add_argument("role")
