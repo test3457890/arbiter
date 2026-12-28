@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
   "websockets>=14",
   "pydantic>=2.11",
-  "PyYAML>=6",
+  "PyYAML>=6.0.5",
   "cryptography>=44",
 ]
 
